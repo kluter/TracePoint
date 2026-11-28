@@ -123,7 +123,7 @@
                 <input type="file" id="json-picker" accept=".json" style="display:none">
                 <div id="zoom-hint">
                     <span class="step-hint" id="image-hint"></span>
-                    <span class="hint-pill">v2.12.1</span>
+                    <span class="hint-pill">v2.13.0</span>
                 </div>
             </div>
         </div>
@@ -145,6 +145,10 @@
                         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5,4.5 6,8 9.5,4.5"/></svg>
                     </button>
                     <div class="layer-menu basemap-menu" id="basemap-menu" style="display:none"></div>
+                </div>
+                <div class="projection-switch" id="projection-switch" role="group" aria-label="Map projection">
+                    <button type="button" data-projection="globe" title="Show the map as a globe">Globe</button>
+                    <button type="button" data-projection="mercator" title="Show the map flat (Web Mercator)">2D</button>
                 </div>
                 <div class="header-actions">
                     <a id="btn-github" href="https://github.com/kluter/TracePoint" target="_blank" rel="noopener" title="View on GitHub">

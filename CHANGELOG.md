@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## v2.13.0
 
+- The map is a globe, as in ShadowFinder Web and SiliconAperture, with stars in the space around it. **Globe | 2D** next to the basemap dropdown switches to the flat map; the choice is remembered. A fresh start shows the whole globe, or the full map in 2D; switching before the map was moved frames the world for the other view, afterwards the view stays. Zoomed in, both look the same
+- On a fresh start the globe turns slowly until the map is touched or a photo is loaded. **Let it spin**, top left of the map, turns it again whenever you like (globe only)
+- The compass and the ruler sit top-right on the map, the ruler under the compass; Let it spin is top-left. While measuring, the distance follows the mouse; after the second click it moves to the middle of the line
+- **Sky** in the Terrain section of the map panel switches the blue sky above a tilted horizon off; the dark background (stars on the globe) shows instead. On by default
+- **Start fresh** in the ☰ menu (was Clear) puts TracePoint back to a first visit: all images, pins, a measurement, the saved copy and the view in the address go, the map shows the whole world and the globe spins again. Settings stay. Works with autosave off too
+- Fixed: opening TracePoint without a view in the address (a bookmark) brought back the saved work, but the map showed the world instead of where it was left
 - Esri Wayback always opens on the newest imagery, after a reload and every time it is picked. The date shown is no longer remembered, neither in the browser nor in sessions, and switching images no longer switches the basemap
 
 ## v2.12.1
