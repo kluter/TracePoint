@@ -40,10 +40,12 @@ Google does not permit direct tile access outside its official APIs. These URLs 
 
 | Layer | URL |
 |---|---|
-| Google Satellite | `https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}` |
-| Google Hybrid | `https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}` |
-| Google Roadmap | `https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}` |
-| Google Terrain | `https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}` |
+| Google Satellite | `https://mt1.google.com/vt/lyrs=s&hl=en&x={x}&y={y}&z={z}` |
+| Google Hybrid | `https://mt1.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}` |
+| Google Roadmap | `https://mt1.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}` |
+| Google Terrain | `https://mt1.google.com/vt/lyrs=p&hl=en&x={x}&y={y}&z={z}` |
+
+`hl=en` sets the label language. Change it to another language code, such as `hl=de` or `hl=fr`, for labels in that language. Without `hl`, Google picks the language itself, usually from your location.
 
 ### Imagery
 
