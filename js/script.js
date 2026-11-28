@@ -253,18 +253,26 @@ const WORLD_VIEW = { center: { lat: 20, lng: 0 }, zoom: 1, bearing: 0, pitch: 0 
 /* The sky fills the space above the horizon of a tilted map instead of the black page (idea from
    briatlon's fork): blue at the top, fading to a pale lavender white at the horizon. Haze, a switch in
    the map panel and off by default, adds a light blue veil over the farthest ground; it looks natural
-   but hides distant ranges, which a line-up may need. Without it the fog is fully transparent. */
-const SKY = {
-    'sky-color': '#7fb8ee', 'horizon-color': '#ebe9f6', 'sky-horizon-blend': 1, 'atmosphere-blend': 0
-};
+   but hides distant ranges, which a line-up may need. Without it the fog is fully transparent.
+   Sky, a switch next to Haze and on by default, can take the blue away: the dark background shows
+   above the horizon then (stars on the globe). Haze works with or without it. MapLibre's atmosphere
+   glow around the globe stays off. */
+const SKY_ON      = { 'sky-color': '#7fb8ee', 'horizon-color': '#ebe9f6', 'sky-horizon-blend': 1, 'atmosphere-blend': 0 };
+const SKY_OFF     = { 'sky-color': 'rgba(0,0,0,0)', 'horizon-color': 'rgba(0,0,0,0)', 'sky-horizon-blend': 1, 'atmosphere-blend': 0 };
 const SKY_HAZE    = { 'fog-color': '#a9c7ea', 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.4 };
 const SKY_NO_HAZE = { 'fog-color': 'rgba(0,0,0,0)', 'horizon-fog-blend': 0, 'fog-ground-blend': 1 };
-let skyHazeApplied = false;   // the map's style starts without haze
+let skyApplied = 'sky';   // the map's style starts with the sky and without haze ("sky", "sky haze", "haze" or "")
+
+/* Globe (as in ShadowFinder Web and SiliconAperture) or the flat 2D map (Web Mercator), switched
+   next to the basemap dropdown and remembered in this browser. Zoomed in, MapLibre turns the globe
+   into the flat map by itself, so the work looks the same in both. See GLOBE for stars and spin. */
+const PROJECTION_KEY = 'tp-projection';
+let projection = localStorage.getItem(PROJECTION_KEY) === 'mercator' ? 'mercator' : 'globe';
 
 const map = new maplibregl.Map({
     container: 'map-container',
-    // Empty style; raster sources are added below. The haze follows the setting once the map has loaded.
-    style: { version: 8, sources: {}, layers: [], sky: { ...SKY, ...SKY_NO_HAZE } },
+    // Empty style; raster sources are added below. Sky and haze follow the settings once the map has loaded.
+    style: { version: 8, sources: {}, layers: [], sky: { ...SKY_ON, ...SKY_NO_HAZE }, projection: { type: projection } },
     center: [WORLD_VIEW.center.lng, WORLD_VIEW.center.lat],
     zoom: WORLD_VIEW.zoom,
     minZoom: 0, maxZoom: 20,
@@ -277,9 +285,9 @@ const map = new maplibregl.Map({
     aroundCenter: false,
     rotateSpeed: 0.4
 });
-// The compass (reset bearing and tilt) is the only button on the map, bottom-left; zooming is done with the wheel,
-// double-click or the keyboard. Search box and map panel live in the map bar under the header.
-map.addControl(new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }), 'bottom-left');
+// The compass (reset bearing and tilt) sits top-right on the map, the ruler under it (MapLibre stacks a control added
+// later below at the top); Let it spin is top-left (GLOBE), as in ShadowFinder Web. Zooming is the wheel, double-click or keys.
+map.addControl(new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }), 'top-right');
 
 let mapReady = false;   // sources and layers can only be added once the style has loaded
 
@@ -339,12 +347,14 @@ function writeViewHash() {
     if (hash !== location.hash) history.replaceState(null, '', hash);
 }
 
-{
-    const initial = parseViewHash(location.hash);
-    if (initial) applyMapView(initial);
-}
-map.on('moveend', writeViewHash);
-map.on('moveend', scheduleAutosave);
+/* The view the address held when the page opened, read once, before the map writes its own view into
+   it (it does so as soon as it first settles, before the autosave is restored). A link to a spot wins
+   over the saved view; a bookmark without a view must not, so later checks ask this, not the address. */
+const START_VIEW = parseViewHash(location.hash);
+if (START_VIEW) applyMapView(START_VIEW);
+// Not on every frame of the globe's spin (see GLOBE): the browser throttles that many history writes
+map.on('moveend', (e) => { if (!e.spin) writeViewHash(); });
+map.on('moveend', (e) => { if (!e.spin) scheduleAutosave(); });
 
 /* ---- MAP BAR READOUT: bearing (compass style, 0–359), tilt and zoom of the live view ---- */
 const mapReadout = document.getElementById('map-readout');
@@ -830,7 +840,8 @@ function waybackRefresh() {
 }
 /* A short pause after the map stops: a few quick pans in a row start one lookup, not one each */
 let waybackMoveTimer = null;
-map.on('moveend', () => {
+map.on('moveend', (e) => {
+    if (e.spin) return;   // the spinning globe is far out, where the timeline has nothing to show
     clearTimeout(waybackMoveTimer);
     waybackMoveTimer = setTimeout(waybackRefresh, 350);
 });
@@ -1067,7 +1078,7 @@ function loadMapSettings() {
     const s = {
         hillshade: saved.hillshade === true, buildings: saved.buildings === true, distantDetail: saved.distantDetail === true,
         elevation: ELEVATION_SOURCES[saved.elevation] ? saved.elevation : 'aws',
-        haze: saved.haze === true
+        haze: saved.haze === true, sky: saved.sky !== false   // the sky is on unless switched off
     };
     Object.entries(MAP_SETTING_RANGES).forEach(([key, [min, max, def]]) => {
         s[key] = finite(saved[key]) ? Math.min(max, Math.max(min, saved[key])) : def;
@@ -1096,9 +1107,10 @@ function applyMapSettings() {
     map.setLayoutProperty('hillshade', 'visibility', s.hillshade ? 'visible' : 'none');
     applyBuildings();
     applyTileDetail();
-    if (skyHazeApplied !== s.haze) {
-        map.setSky({ ...SKY, ...(s.haze ? SKY_HAZE : SKY_NO_HAZE) });
-        skyHazeApplied = s.haze;
+    const sky = [s.sky && 'sky', s.haze && 'haze'].filter(Boolean).join(' ');
+    if (skyApplied !== sky) {
+        map.setSky({ ...(s.sky ? SKY_ON : SKY_OFF), ...(s.haze ? SKY_HAZE : SKY_NO_HAZE) });
+        skyApplied = sky;
     }
 }
 
@@ -1219,6 +1231,8 @@ function buildLayerSwitcher() {
         'exaggeration', 0.1, v => `${v.toFixed(1)}×`, () => terrainOn);
     addSwitch(terrain, 'Hillshade', 'Shades the slopes on top of the basemap, with or without 3D terrain. Uses the same elevation tiles.',
         () => mapSettings.hillshade, on => setMapSetting('hillshade', on));
+    addSwitch(terrain, 'Sky', 'The blue sky above the horizon of a tilted map. Off: the dark background shows there instead, with stars on the globe.',
+        () => mapSettings.sky, on => setMapSetting('sky', on));
     addSwitch(terrain, 'Haze', 'A light blue veil over the farthest ground of a tilted map, like the air in a real view. Hides distant ranges.',
         () => mapSettings.haze, on => setMapSetting('haze', on));
     {   // Which elevation tiles 3D terrain and hillshade use
@@ -2409,24 +2423,26 @@ function renderSessionMenu() {
         el('div', 'session-note', menu).textContent = 'Photos go into the file with their GPS data; it gets much bigger.';
     }
 
-    // ---- This browser: autosave switch and the button that deletes what it saved ----
+    // ---- This browser: the autosave switch ----
     section('This browser');
     const saveRow = el('div', 'session-autosave', menu);
     saveRow.innerHTML =
         `<label class="autosave-switch" for="autosave-switch" title="Keep the work in this browser so a refresh does not lose it. Off deletes the saved copy.">
              Autosave</label>
-         <span class="session-row-end">
-             <button type="button" class="btn-clear-saved"
-                     title="${autosaveOwner ? 'Delete the saved session and start empty' : 'TracePoint is open in another tab: clear the saved session there'}"
-                     ${autosaveOn && autosaveOwner && sessionsHaveWork() ? '' : 'disabled'}>Clear</button>
-             <input type="checkbox" id="autosave-switch" class="adjust-switch" role="switch" aria-label="Autosave" ${autosaveOn ? 'checked' : ''}>
-         </span>`;
+         <input type="checkbox" id="autosave-switch" class="adjust-switch" role="switch" aria-label="Autosave" ${autosaveOn ? 'checked' : ''}>`;
     saveRow.querySelector('input').onchange = (e) => { setAutosave(e.target.checked); renderSessionMenu(); };
-    saveRow.querySelector('button').onclick = () => { close(); clearSavedSession(); };
 
     // ---- Demo: a photo to try the method on ----
     section('Demo');
     entry('session-demo', 'Potsdam, Germany', 'Load the demo photo', true, () => loadDemoImage());
+
+    // ---- Start fresh: a button at the foot of the menu, apart from the autosave switch, since it throws work away ----
+    const freshRow = el('div', 'session-fresh-row', menu);
+    const fresh = el('button', 'session-fresh-btn', freshRow);
+    fresh.type = 'button';
+    fresh.textContent = 'Start fresh';
+    fresh.title = 'Back to a first visit: all images, pins, the measurement, the saved copy and the view in the address go, the map shows the whole world. Settings stay.';
+    fresh.onclick = () => { close(); startFresh(); };
 }
 
 /* Rename an image: the name on its tab becomes a text field. Enter or a click elsewhere saves,
@@ -2496,7 +2512,7 @@ function switchToSession(idx) {
         applyMapView(s.mapView);
     } else {
         const hasGeoWork = s.lines.some(l => l.points.some(p => p.geo));
-        if (!hasGeoWork) applyMapView(WORLD_VIEW);
+        if (!hasGeoWork) goHome();
     }
 
     const exifCard = document.getElementById('exif-card');
@@ -2553,7 +2569,7 @@ function removeSession(idx) {
     if (wasLast) sessions.push(createSession('Image 1'));
     activeSessionIndex = sessions.length; // out of range → switchToSession skips its save step
     switchToSession(Math.min(idx, sessions.length - 1));
-    if (wasLast) applyMapView(WORLD_VIEW);
+    if (wasLast) goHome();
 }
 
 /* ============================================================
@@ -2641,6 +2657,7 @@ function loadImage(file, s = sess(), fromStore = false, onReady = null) {
         if (!s) { addSession(); s = sess(); }
         else if (!sessions.includes(s)) { URL.revokeObjectURL(url); return; }   // removed while loading
         const isRestore = fromStore || !!s.pendingImageFilename;
+        if (idleSpin) stopSpin();   // work has begun: the globe holds still
         if (s.currentObjectURL) URL.revokeObjectURL(s.currentObjectURL);
         s.currentObjectURL = url;
         s.imgElement = img;
@@ -3765,7 +3782,7 @@ function resetWorkspace(resetMap) {
     activeSessionIndex = sessions.length;   // out of range → switchToSession skips its save step
     switchToSession(0);
     rebuildWorkSource();
-    if (resetMap) applyMapView(WORLD_VIEW);
+    if (resetMap) goHome();
 }
 
 /* Runs once, at the end of this script. A view in the URL hash wins over the saved map view. */
@@ -3779,7 +3796,7 @@ async function autosaveRestore() {
         try {
             const data = JSON.parse(json);
             if (!Array.isArray(data.sessions) || data.sessions.length === 0) throw new Error('no sessions');
-            const hashView = parseViewHash(location.hash);
+            const hashView = START_VIEW;   // the address as it was opened, not as the map has rewritten it since
             const saved    = data.sessions.filter(sd => sd && typeof sd === 'object');   // same filter as applySessionData
             const restored = applySessionData(saved, true);
             restored.forEach((s, i) => {
@@ -3829,13 +3846,26 @@ window.addEventListener('storage', (e) => {
     renderSessionMenu();
 });
 
-function clearSavedSession() {
-    // The saved copy belongs to the tab that writes it; deleting it from here would only lose its photos
-    if (!autosaveOwner) return showToast('TracePoint is open in another tab. Clear the saved session there.');
-    if (!confirm('Delete the saved session and start empty? This cannot be undone.')) return;
-    autosaveClearStore().then(() => {
-        resetWorkspace(true);
-        showToast('Saved session cleared.', 'success');
+/* Start fresh: TracePoint as on a first visit, with or without autosave. Goes: every image with its
+   lines and points, pasted pins, a measurement, the street-level panel, the saved copy in this browser
+   and the view in the address (so a reload starts fresh too). The map shows the whole world again and
+   the globe spins. Stays: the settings (basemap, Globe | 2D, terrain, sky, key layout and the like).
+   With TracePoint open in another tab, that tab owns the saved copy; it is left to it. */
+function startFresh() {
+    const hasWork = sessionsHaveWork() || searchPins.length > 0;
+    if (hasWork && !confirm('Start fresh? All images with their lines and points, the pins and the saved copy in this browser are removed. Settings stay. This cannot be undone.')) return;
+    (autosaveOwner ? autosaveClearStore() : Promise.resolve()).then(() => {
+        clearMeasure();
+        if (street.open) setStreetOpen(false);
+        searchPins.forEach(p => p.marker.remove());
+        searchPins = [];
+        renderSearchList();
+        hideCtxMenu();
+        hideHelp();
+        resetWorkspace(true);   // one empty image, the map at the whole world
+        history.replaceState(null, '', location.pathname + location.search);   // no view in the address
+        startIdleSpin(true);
+        showToast(autosaveOwner ? 'Fresh start.' : 'Fresh start. The saved copy belongs to the other open TracePoint tab.', 'success');
     });
 }
 
@@ -4328,7 +4358,7 @@ map.on('contextmenu', (e) => {
 });
 
 map.on('click',     hideCtxMenu);
-map.on('movestart', hideCtxMenu);
+map.on('movestart', (e) => { if (!e.spin) hideCtxMenu(); });   // not on every frame of the globe's spin
 document.addEventListener('keydown',   (e) => { if (e.key === 'Escape') hideCtxMenu(); });
 document.addEventListener('mousedown', (e) => { if (!ctxMenu.contains(e.target) && !ctxSub.contains(e.target)) hideCtxMenu(); });
 
@@ -4727,11 +4757,18 @@ function drawMeasure() {
     if (a && end) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[a.lng, a.lat], [end.lng, end.lat]] } });
     map.getSource('measure').setData({ type: 'FeatureCollection', features });
 
-    // The distance sits at the middle of the line
+    // While measuring, the distance goes with the mouse (right of and above the pointer, so it does not
+    // cover the spot being aimed at); once the second point is set, it sits at the middle of the line
     if (a && end) {
-        if (!measure.label) measure.label = new maplibregl.Marker({ element: el('div', 'measure-label') });
-        measure.label.getElement().textContent = formatDistance(distanceMetres(a, end));
-        measure.label.setLngLat([(a.lng + end.lng) / 2, (a.lat + end.lat) / 2]).addTo(map);
+        if (!measure.label) {
+            const wrap = el('div', 'measure-label-wrap');   // the marker moves this; the label inside is shifted by CSS
+            el('div', 'measure-label', wrap);
+            measure.label = new maplibregl.Marker({ element: wrap });
+        }
+        const wrap = measure.label.getElement();
+        wrap.firstChild.textContent = formatDistance(distanceMetres(a, end));
+        wrap.classList.toggle('following', !b);
+        measure.label.setLngLat(b ? [(a.lng + end.lng) / 2, (a.lat + end.lat) / 2] : [end.lng, end.lat]).addTo(map);
     } else if (measure.label) {
         measure.label.remove();
     }
@@ -4774,7 +4811,7 @@ map.on('mousemove', (e) => {
     drawMeasure();
 });
 
-/* The ruler button sits right of the compass, bottom-left on the map */
+/* The ruler button sits under the compass, top-right on the map */
 map.addControl({
     onAdd() {
         const box = el('div', 'maplibregl-ctrl maplibregl-ctrl-group measure-ctrl');
@@ -4789,7 +4826,206 @@ map.addControl({
         return box;
     },
     onRemove() { measure.button = null; }
-}, 'bottom-left');
+}, 'top-right');
+
+/* ============================================================
+   GLOBE – stars behind it, the Globe | 2D switch and the spin (as in ShadowFinder Web)
+   ============================================================ */
+/* A starfield tile for the space behind the globe: seeded, so it is the same on every load */
+(() => {
+    const S = 600, c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d');
+    let seed = 20240414;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    for (let i = 0; i < 260; i++) {
+        const x = rnd() * S, y = rnd() * S, big = rnd() < 0.06;
+        const r = big ? 0.9 + rnd() * 0.6 : 0.35 + rnd() * 0.45;
+        const a = (big ? 0.7 + rnd() * 0.3 : 0.25 + rnd() * 0.45) * 0.82;
+        const tint = rnd();
+        g.fillStyle = tint < 0.12 ? `rgba(255,220,170,${a})` : tint < 0.24 ? `rgba(180,200,255,${a})` : `rgba(255,255,255,${a})`;
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    mapBox.style.setProperty('--stars', `url(${c.toDataURL()})`);
+})();
+
+function syncProjectionSwitch() {
+    document.querySelectorAll('#projection-switch button').forEach(b => {
+        const on = b.dataset.projection === projection;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+    });
+    mapBox.classList.toggle('space', projection === 'globe');   // the stars; the spin button shows only here
+}
+
+/* ---- HOME VIEW: the whole world, framed for the projection ----
+   On the globe: the whole globe in the map with some space around it (as in ShadowFinder Web); in 2D:
+   the full map as before (WORLD_VIEW). Used on a fresh start, for a new empty image and after Clear.
+   While the map shows this framing (spinning included), a switch of projection frames the world anew
+   for the other one, centred as on a fresh start however far the spin has turned it; once the map is
+   moved or zoomed by hand, a switch keeps the view as it is. */
+let homeFramed = false;
+
+/* The zoom at which the whole globe fits the map with about 40 px to spare, centred on latitude `lat`.
+   The globe's radius is 512·2^z / (2π·cos lat) px (MapLibre keeps the scale at the centre as on the
+   flat map); seen from the camera, cam px in front of it, its edge appears at cam·tan(asin(R / (cam + R))).
+   After ShadowFinder Web, with the field of view of the map panel instead of a fixed one. */
+function globeFitZoom(lat = map.getCenter().lat) {
+    const box = map.getContainer(), H = box.clientHeight || 600, W = box.clientWidth || 800;
+    const target = Math.max(80, Math.min(H - 80, W - 80) / 2);
+    const cam = 0.5 * H / Math.tan(mapSettings.fov / 2 * DEG);
+    const t = target / cam, k = t / Math.sqrt(1 + t * t);
+    const Rg = k * cam / (1 - k);
+    const cosLat = Math.cos(Math.min(89, Math.abs(lat)) * DEG);
+    return Math.log2(2 * Math.PI * Rg * cosLat / 512);
+}
+
+function goHome() {
+    const { lat, lng } = WORLD_VIEW.center;
+    const zoom = projection === 'globe' ? globeFitZoom(lat) : WORLD_VIEW.zoom;
+    map.jumpTo({ center: [lng, lat], zoom, bearing: 0, pitch: 0 }, { frame: true });
+    homeFramed = true;
+}
+/* A move of the map ends the framing and the spin, unless it is the spin itself, the framing, or a
+   resize: MapLibre reports a resize (window, splitter, street panel) as a move too. Its 'resize' event
+   comes right after 'movestart', in the same task, so the decision waits for a microtask. A resize of
+   the framed globe fits it to the new size instead. */
+let resizeTick = false;
+map.on('resize', () => {
+    resizeTick = true;
+    queueMicrotask(() => { resizeTick = false; });
+    if (homeFramed && projection === 'globe') map.jumpTo({ zoom: globeFitZoom() }, { frame: true });
+});
+map.on('movestart', (e) => {
+    if (e.spin || e.frame) return;
+    queueMicrotask(() => {
+        if (resizeTick) return;
+        homeFramed = false;
+        if (spinRaf) stopSpin();
+    });
+});
+
+/* Switching keeps the view where the user put it; only the untouched world view is framed anew */
+function setProjection(type) {
+    projection = type === 'mercator' ? 'mercator' : 'globe';
+    localStorage.setItem(PROJECTION_KEY, projection);
+    if (projection !== 'globe') stopSpin();
+    syncProjectionSwitch();
+    const apply = () => {
+        map.setProjection({ type: projection });
+        if (homeFramed) goHome();   // the world as on a fresh start, wherever the spin had turned it
+    };
+    if (mapReady) apply(); else map.once('load', apply);
+}
+document.querySelectorAll('#projection-switch button').forEach(b => {
+    b.addEventListener('click', () => { setProjection(b.dataset.projection); b.blur(); });   // Space keeps panning the photo
+});
+syncProjectionSwitch();
+
+/* ---- SPIN ----
+   The globe turns slowly eastward, as the Earth does: seen with north up the surface drifts left to
+   right, so the view's centre moves west, along its latitude. Zoomed in, the turn slows with the zoom,
+   so the ground crosses the screen about as fast as on the whole globe.
+   - Idle: right after loading, on the globe, when nothing was restored, the address does not point
+     at a spot (zoom above 3) and the system does not ask for reduced motion. A press, scroll or key on the map, any move of the map
+     that is not the spin, or a photo being loaded stops it.
+   - "Let it spin" (top left of the map, globe only): from the view as it is; again, or any move, stops it.
+   The spin's own moves carry { spin: true }, so the hash, the autosave and Wayback leave them alone. */
+const SPIN_DEG_PER_SEC = 2;   // on the whole globe, seen as ShadowFinder Web shows it: one turn in three minutes
+
+/* ShadowFinder Web looks at the globe through a 10° lens, nearly from infinity. TracePoint's field of
+   view (37° by default, a slider in the map panel) puts the camera much closer, and the ground in the
+   middle of the globe then sweeps across the screen faster at the same turn. This slows the turn by the
+   same amount: k is the globe's radius over the camera's distance from its centre, for the framed
+   globe, and the middle of the globe moves sqrt((1 + k) / (1 − k)) times as fast as its outline. */
+function spinFovFactor() {
+    const k = (fov) => {
+        const H = map.getContainer().clientHeight || 600, W = map.getContainer().clientWidth || 800;
+        const t = Math.max(80, Math.min(H - 80, W - 80) / 2) / (0.5 * H / Math.tan(fov / 2 * DEG));
+        return t / Math.sqrt(1 + t * t);
+    };
+    const speedup = (kk) => Math.sqrt((1 + kk) / (1 - kk));
+    return speedup(k(10)) / speedup(k(mapSettings.fov));
+}
+const SPIN_STOP_EVENTS = ['pointerdown', 'keydown', 'wheel'];
+let spinRaf = 0, spinBtn = null, idleSpin = false;
+/* A link to a spot holds still. The address always carries the view (see MAP VIEW IN THE URL HASH),
+   so a reload of the whole world, zoomed out, still spins. */
+const startedWithView = (START_VIEW?.zoom ?? 0) > 3;
+
+const isSpinning = () => !!spinRaf;
+function syncSpinButton() {
+    if (!spinBtn) return;
+    const on = isSpinning();
+    spinBtn.classList.toggle('active', on);
+    spinBtn.setAttribute('aria-pressed', String(on));
+    spinBtn.title = on ? 'Stop the globe' : 'Let it spin: the globe turns like the Earth';
+}
+
+/* Idle spin: only a touch of the map itself stops it; its own buttons are left to their click */
+function onIdleInput(e) { if (e.target.closest?.('.maplibregl-canvas-container')) stopSpin(); }
+
+function runSpin() {
+    let last = performance.now();
+    const step = (now) => {
+        const dt = Math.min(0.1, (now - last) / 1000);   // no jump after the tab was in the background
+        last = now;
+        const c = map.getCenter();
+        const speed = SPIN_DEG_PER_SEC * spinFovFactor() * Math.min(1, 2 ** (globeFitZoom(c.lat) - map.getZoom()));
+        map.jumpTo({ center: [((c.lng - speed * dt + 540) % 360) - 180, c.lat] }, { spin: true });
+        spinRaf = requestAnimationFrame(step);
+    };
+    spinRaf = requestAnimationFrame(step);
+    syncSpinButton();
+}
+
+function stopSpin() {
+    const was = isSpinning();
+    cancelAnimationFrame(spinRaf);
+    spinRaf = 0;
+    idleSpin = false;
+    SPIN_STOP_EVENTS.forEach(t => document.removeEventListener(t, onIdleInput, true));
+    syncSpinButton();
+    if (was) writeViewHash();   // the view where the globe stopped
+}
+
+/* fresh: from Start fresh, where a link the page was opened with no longer counts */
+function startIdleSpin(fresh = false) {
+    if (projection !== 'globe' || (startedWithView && !fresh) || sessionsHaveWork() || isSpinning() ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    SPIN_STOP_EVENTS.forEach(t => document.addEventListener(t, onIdleInput, { capture: true, passive: true }));
+    runSpin();
+    idleSpin = true;
+}
+
+/* Any move that is not the spin itself stops it: a drag, a zoom, the compass, a flight to a pin
+   (see HOME VIEW for the handler, which also leaves a resize alone). So does any press on the map or
+   on a marker, also of a spin started with the button: a click places a point or measures, a
+   right-click opens the menu for a spot, a marker gets dragged, and none of that works on a moving globe. */
+document.addEventListener('pointerdown', (e) => {
+    if (spinRaf && e.target.closest?.('.maplibregl-canvas-container, .maplibregl-marker')) stopSpin();
+}, true);
+
+map.addControl({
+    onAdd() {
+        const box = el('div', 'maplibregl-ctrl maplibregl-ctrl-group spin-ctrl');
+        spinBtn = el('button', 'measure-btn spin-btn', box);
+        spinBtn.type = 'button';
+        spinBtn.setAttribute('aria-label', 'Let it spin');
+        // a globe, and under it an arrow running left to right, the way its surface turns
+        spinBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+            '<circle cx="12" cy="10.5" r="6"/><ellipse cx="12" cy="10.5" rx="2.6" ry="6"/><path d="M6 10.5h12"/>' +
+            '<path d="M4 17.5c4.5 3.2 11.5 3.2 16 0"/><polyline points="16.5 17.8 20 17.5 18.5 20.7"/></svg>';
+        spinBtn.onclick = () => {
+            if (isSpinning()) stopSpin();
+            else if (projection === 'globe') runSpin();
+            spinBtn.blur();
+        };
+        syncSpinButton();
+        return box;
+    },
+    onRemove() { spinBtn = null; }
+}, 'top-left');
 
 /* ============================================================
    DIVIDER – drag the handle between two panes to resize them
@@ -5502,4 +5738,9 @@ makeSplitter(streetUi.splitter, document.getElementById('map-stack'),
 renderSessionMenu();   // the image tabs are there from the start
 updateAdjustUI();      // tools greyed out until a photo is loaded
 showKeyLayout();       // help card keys, guide and tooltips of the saved key layout
-autosaveRestore();
+/* Nothing restored and the address points at no spot: the world, framed for the projection, and the
+   globe starts to spin */
+autosaveRestore().then(() => {
+    if (!startedWithView && !sessionsHaveWork()) goHome();
+    startIdleSpin();
+});

@@ -36,18 +36,19 @@ Street-level imagery is the one feature that sends a position on purpose: while 
 So that a refresh does not lose work, TracePoint saves the open sessions and their images in this browser's `IndexedDB`. Nothing is uploaded and nothing is synced: the saved copy exists only in this browser profile on this machine. Anyone who can use that profile can open TracePoint and see it.
 
 - **It survives** closing the tab, restarting the browser and a hard reload (`Ctrl+F5`, `Ctrl+Shift+R`). A hard reload only skips the cache.
-- **Clear** in the ☰ menu of the photo side deletes the saved copy and empties the workspace.
+- **Start fresh** in the ☰ menu of the photo side deletes the saved copy, empties the workspace and removes the view from the address, so a reload starts as on a first visit. Settings stay.
 - **Autosave off** in the same menu deletes the saved copy at once and stores nothing from then on. Use this for sensitive material; closing the tab then leaves no trace of the investigation.
 - A private window works as usual; the browser deletes the saved copy when that window closes.
-- With TracePoint open in two tabs, only the first one saves. The second restores the saved work, but its own changes are not saved until the first tab is closed, and **Clear** works only in the first. Switching autosave off in either tab deletes the saved copy and stops both from saving.
+- With TracePoint open in two tabs, only the first one saves. The second restores the saved work, but its own changes are not saved until the first tab is closed, and **Start fresh** deletes the saved copy only in the first. Switching autosave off in either tab deletes the saved copy and stops both from saving.
 
 Photo adjustments and coordinate pins are not saved. Besides that, `localStorage` holds a few settings. `sessionStorage` and cookies are unused.
 
 ```javascript
 // Verify in DevTools → Application → Storage
 // localStorage:   { "tp-tileset": "esri-sat" }  ← your map layer choice
+//                 { "tp-projection": "globe" }  ← globe or 2D map
 //                 { "tp-terrain": "0" }         ← 3D terrain on/off
-//                 { "tp-map-settings": {...} }  ← terrain height, hillshade, haze, elevation tiles, distant detail, 3D buildings, field of view, camera limits
+//                 { "tp-map-settings": {...} }  ← terrain height, hillshade, sky, haze, elevation tiles, distant detail, 3D buildings, field of view, camera limits
 //                 { "tp-custom-layers": [...] } ← name + URL of custom layers, if you added any
 //                 { "tp-autosave": "1" }        ← autosave on/off
 //                 { "tp-split": "50.00" }       ← width of the photo side in percent

@@ -550,7 +550,7 @@ button:disabled     { opacity: 0.3; cursor: not-allowed; }
 .coord-search-input.search-input-error::placeholder { color: #ff6666; }
 /* pin list floats top-left on the map, detached from the bar; fades in on hover */
 .search-list {
-    position: absolute; top: 10px; left: 10px; z-index: 5; width: 230px;
+    position: absolute; top: 10px; left: 49px; z-index: 5; width: 230px;   /* right of Let it spin */
     max-height: 220px; overflow-y: auto;
     background: #151515; border: 1px solid #333; border-radius: 6px;
     box-shadow: 0 4px 16px #000a;
@@ -936,7 +936,7 @@ button.btn-primary:hover:not(:disabled) { background: #004a6e; color: #fff; }
 }
 .session-export-all:hover .export-icon { background: #222; color: #ffdc32; border-color: #ffdc32; }
 
-/* Autosave switch and Clear button, last row of the session menu */
+/* Autosave switch, a row of the session menu */
 .session-autosave {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
     padding: 6px 12px; font-size: 12px; color: #777;
@@ -944,13 +944,11 @@ button.btn-primary:hover:not(:disabled) { background: #004a6e; color: #fff; }
 .autosave-switch { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .autosave-switch:hover { color: #fff; }
 .autosave-switch input { accent-color: #ffdc32; margin: 0; }
-.btn-clear-saved { font-size: 11px; padding: 3px 10px; }
 /* What "Include photos" means for the exported file; shown only while the switch is on */
 .session-note {
     padding: 0 12px 7px 31px; max-width: 230px;
     font-size: 11px; line-height: 1.35; color: #8a7a2a; white-space: normal;
 }
-.btn-clear-saved:not(:disabled):hover { color: #e03c3c; border-color: #e03c3c; }
 
 .drop-restored-title {
     color: #4caf7d; font-size: 14px; letter-spacing: 0.5px;
@@ -1040,17 +1038,15 @@ button.btn-primary:hover:not(:disabled) { background: #004a6e; color: #fff; }
 .map-panel-actions .map-panel-reset { margin-left: auto; color: #888; }
 
 /* ---- DISTANCE MEASUREMENT ---- */
-/* Compass and ruler side by side, bottom-left: close, with a small gap between them */
-/* MapLibre puts a control added later in front of the earlier ones at the bottom, hence the reversed row */
-.maplibregl-ctrl-bottom-left { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: flex-end; }
-.maplibregl-ctrl-bottom-left .maplibregl-ctrl { float: none; margin: 0 0 10px 10px; }
-.maplibregl-ctrl-bottom-left .measure-ctrl { margin-left: 6px; }
 .measure-btn { display: flex; align-items: center; justify-content: center; color: #ccc; border-radius: 4px; }
 .measure-btn svg { width: 17px; height: 17px; }
 .maplibregl-ctrl-group button.measure-btn:hover  { background-color: #2a2000; color: #ffdc32; }
 .maplibregl-ctrl-group button.measure-btn.active { background-color: #2a2000; color: #ffdc32; }
 .measure-ctrl:has(.measure-btn.active) { border-color: #ffdc32; }
-/* The distance, at the middle of the measured line */
+/* The distance: next to the mouse while measuring (right of and above the pointer, clear of the spot
+   being aimed at), at the middle of the line once both points are set */
+.measure-label-wrap { pointer-events: none; }
+.measure-label-wrap.following .measure-label { transform: translate(calc(50% + 16px), -16px); }
 .measure-label {
     padding: 2px 8px; border-radius: 10px; pointer-events: none; white-space: nowrap;
     background: rgba(21, 21, 21, .92); color: #fff; border: 1px solid #fff;
@@ -1170,8 +1166,6 @@ body.pane-resizing #street-view { pointer-events: none; }
 /* Same gap under the burger button as the map panel has */
 .session-menu { margin-top: 6px; }
 .session-menu .session-demo { font-style: normal; color: #777; }
-/* Autosave row: Clear, then the switch, at the right edge like Include photos */
-.session-row-end { display: flex; align-items: center; gap: 10px; }
 .session-autosave .adjust-switch { width: 26px; flex-shrink: 0; }
 /* ---- BASEMAP DROPDOWN in the map header: the title is the selector ---- */
 .basemap-wrap { position: relative; flex-shrink: 0; }
@@ -1270,7 +1264,7 @@ body.pane-resizing #street-view { pointer-events: none; }
 /* ---- ESRI WAYBACK TIMELINE: top centre of the map while the Wayback basemap is on ---- */
 .wayback-bar {
     position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 5;
-    width: min(480px, calc(100% - 40px)); min-width: 220px;
+    width: min(480px, calc(100% - 110px)); min-width: 220px;   /* clear of the buttons in both top corners */
     padding: 6px 14px 4px; box-sizing: border-box;
     background: #151515e6; border: 1px solid #2a2a2a; border-radius: 6px; box-shadow: 0 4px 16px #0008;
     color: #ccc; font-size: 11px; user-select: none;
@@ -1294,3 +1288,35 @@ body.pane-resizing #street-view { pointer-events: none; }
 .wayback-track:focus-visible .wayback-mark.active { box-shadow: 0 0 0 2px #151515, 0 0 0 4px #ffdc32aa; }
 .wayback-axis { position: relative; height: 13px; margin: 0 4px; }
 .wayback-year { position: absolute; transform: translateX(-50%); color: #777; font-size: 10px; }
+
+/* ---- GLOBE / 2D: the switch next to the basemap dropdown, the stars behind the globe, the spin button ---- */
+.projection-switch {
+    display: inline-flex; height: 34px; margin: 0 auto 0 10px; flex-shrink: 0;
+    border: 1px solid #3a3a3a; border-radius: 4px; overflow: hidden; box-shadow: 0 2px 6px #0006;
+}
+.projection-switch button {
+    background: #1e1e1e; border: none; color: #888; font-size: 12px; padding: 0 12px; cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+}
+.projection-switch button + button { border-left: 1px solid #3a3a3a; }
+.projection-switch button:hover { color: #ddd; background: #262626; }
+.projection-switch button.active { background: #2c2a1a; color: #ffdc32; }
+/* Space behind the globe: a dark sky with a starfield (painted in script.js), as in ShadowFinder Web */
+#map-container.space {
+    background:
+        var(--stars, none),
+        radial-gradient(ellipse at 50% 50%, #0d1424 0%, #070a12 45%, #020204 100%);
+    background-size: 600px 600px, cover;
+}
+.spin-ctrl:has(.measure-btn.active) { border-color: #ffdc32; }
+#map-container:not(.space) .spin-ctrl { display: none; }
+/* Compass and ruler stacked top-right, Let it spin top-left (as in ShadowFinder Web): small gap between stacked buttons */
+.maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 10px 10px 0 0; }
+.maplibregl-ctrl-top-right .maplibregl-ctrl + .maplibregl-ctrl { margin-top: 6px; }
+.maplibregl-ctrl-top-left .maplibregl-ctrl { margin: 10px 0 0 10px; }
+/* In 2D there is no spin button, so the pin list takes the corner */
+#map-container:not(.space) .search-list { left: 10px; }
+/* Start fresh: a centred button at the foot of the ☰ menu, set off by a line; red on hover, since it throws the work away */
+.session-fresh-row { border-top: 1px solid #2a2a2a; margin-top: 4px; padding: 10px 12px 8px; text-align: center; }
+.session-fresh-btn { font-size: 12px; padding: 4px 16px; }
+.session-fresh-btn:hover { color: #e03c3c; border-color: #e03c3c; }
