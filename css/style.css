@@ -1185,7 +1185,7 @@ body.pane-resizing #street-view { pointer-events: none; }
     max-height: calc(100vh - 90px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #333 transparent;
 }
 /* The basemap button is a visible box in the header, like the buttons in the bars */
-.basemap-btn { margin-left: 0; height: 34px; padding: 0 10px 0 12px; background: #1e1e1e; border-color: #3a3a3a; font-size: 14px; box-shadow: 0 2px 6px #0006; }
+.basemap-btn { margin-left: 0; height: 34px; padding: 0 10px 0 12px; background: #1e1e1e; border-color: #3a3a3a; font-size: 13px; box-shadow: 0 2px 6px #0006; }   /* 13 px as in ShadowFinder Web */
 .basemap-btn:hover, .basemap-btn[aria-expanded="true"] { background: #262626; border-color: #555; }
 .basemap-btn[aria-expanded="true"] { border-color: #ffdc32; }
 .layer-menu.basemap-menu { left: 0; margin-top: 6px; }
@@ -1290,17 +1290,15 @@ body.pane-resizing #street-view { pointer-events: none; }
 .wayback-year { position: absolute; transform: translateX(-50%); color: #777; font-size: 10px; }
 
 /* ---- GLOBE / 2D: the switch next to the basemap dropdown, the stars behind the globe, the spin button ---- */
-.projection-switch {
-    display: inline-flex; height: 34px; margin: 0 auto 0 10px; flex-shrink: 0;
-    border: 1px solid #3a3a3a; border-radius: 4px; overflow: hidden; box-shadow: 0 2px 6px #0006;
-}
+/* Globe | 2D, as in ShadowFinder Web: two buttons of their own with 2 px between them, 12 px from the
+   basemap dropdown (the header's own gap); the active one lit in yellow */
+.projection-switch { display: flex; gap: 2px; margin-right: auto; flex-shrink: 0; }
 .projection-switch button {
-    background: #1e1e1e; border: none; color: #888; font-size: 12px; padding: 0 12px; cursor: pointer;
-    transition: color 0.15s, background 0.15s;
+    height: 34px; padding: 0 10px; font-size: 12px;   /* as in ShadowFinder Web */
+    background: #1a1a1a; border: 1px solid #333; border-radius: 4px; color: #666;
 }
-.projection-switch button + button { border-left: 1px solid #3a3a3a; }
-.projection-switch button:hover { color: #ddd; background: #262626; }
-.projection-switch button.active { background: #2c2a1a; color: #ffdc32; }
+.projection-switch button:hover:not(.active) { background: #222; color: #aaa; }
+.projection-switch button.active { background: #2a2000; border-color: #ffdc32; color: #ffdc32; font-weight: 600; }
 /* Space behind the globe: a dark sky with a starfield (painted in script.js), as in ShadowFinder Web */
 #map-container.space {
     background:
