@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An ⓘ next to **Add custom layer…** in the basemap list, and **Help and example URLs** in its popup, open the docs on custom layers with tile URLs to try. The popup has a shorter note and text that is easier to read
+
 ## v2.13.0
 
 - The map is a globe, as in ShadowFinder Web and SiliconAperture, with stars in the space around it. **Globe | 2D** next to the basemap dropdown switches to the flat map; the choice is remembered. A fresh start shows the whole globe, or the full map in 2D; switching before the map was moved frames the world for the other view, afterwards the view stays. Zoomed in, both look the same

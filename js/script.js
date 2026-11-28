@@ -459,6 +459,10 @@ const TILE_SETS = [
 ];
 
 /* ---- CUSTOM TILE LAYERS (user-supplied XYZ URLs, stored in this browser only) ---- */
+/* The docs on custom layers (tile URLs to try), linked by an ⓘ in the basemap list and in the popup */
+const LAYER_DOCS_URL = 'https://github.com/kluter/TracePoint/blob/main/docs/map-layers.md#custom-map-layers';
+const INFO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg>';
 const CUSTOM_LAYERS_KEY = 'tp-custom-layers';
 
 function loadCustomLayers() {
@@ -1376,9 +1380,18 @@ function renderLayerMenu() {
     custom.forEach(addItem);
 
     const add = el('div', 'layer-item layer-add', list);
-    add.textContent = '＋ Add custom layer…';
+    el('span', 'layer-label', add).textContent = '＋ Add custom layer…';
     focusable(add);
     add.onclick = () => { closeBasemapMenu(); openLayerModal(null); };
+    // ⓘ at the end of the row: the docs on custom layers, with tile URLs to try
+    const info = el('a', 'info-link', add);
+    info.href = LAYER_DOCS_URL;
+    info.target = '_blank';
+    info.rel = 'noopener';
+    info.title = 'Custom layers: how they work, and tile URLs to try';
+    info.setAttribute('aria-label', info.title);
+    info.innerHTML = INFO_ICON;
+    info.onclick = (e) => { e.stopPropagation(); closeBasemapMenu(); };   // only the link, not "add"
 
     // How sharp the imagery stays toward the horizon (see applyTileDetail); the list stays open
     el('div', 'layer-divider', list);

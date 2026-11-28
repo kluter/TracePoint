@@ -613,7 +613,7 @@ button:disabled     { opacity: 0.3; cursor: not-allowed; }
     padding: 14px 16px 16px;
 }
 .modal-label {
-    font-size: 10px; font-weight: 600; color: #666;
+    font-size: 10px; font-weight: 600; color: #aaa;   /* contrast as in the help card */
     text-transform: uppercase; letter-spacing: 0.06em;
     margin: 0 0 5px;
 }
@@ -626,14 +626,14 @@ button:disabled     { opacity: 0.3; cursor: not-allowed; }
 }
 .modal-input:focus { border-color: #ffdc32; }
 #layer-url { font-family: ui-monospace, Consolas, monospace; font-size: 11px; margin-bottom: 5px; }
-.modal-field-hint { font-size: 10px; color: #555; margin-bottom: 12px; }
+.modal-field-hint { font-size: 11px; color: #999; margin-bottom: 12px; }
 .modal-field-hint.field-error { color: #ff6666; }
 .modal-note {
     margin: 0 0 14px; padding: 8px 10px;
-    font-size: 11px; color: #888; line-height: 1.5;
-    background: #111; border: 1px solid #222; border-radius: 4px;
+    font-size: 12px; color: #bbb; line-height: 1.5;
+    background: #1c1c1c; border: 1px solid #2c2c2c; border-radius: 4px;   /* a raised box, not a dark hole: the text reads like the help card */
 }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.modal-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .modal-actions button { padding: 6px 14px; font-size: 12px; }
 button.btn-primary { background: #2a2000; color: #ffdc32; border-color: #ffdc32; }
 button.btn-primary:hover:not(:disabled) { background: #004a6e; color: #fff; }
@@ -1320,3 +1320,13 @@ body.pane-resizing #street-view { pointer-events: none; }
 .session-fresh-row { border-top: 1px solid #2a2a2a; margin-top: 4px; padding: 10px 12px 8px; text-align: center; }
 .session-fresh-btn { font-size: 12px; padding: 4px 16px; }
 .session-fresh-btn:hover { color: #e03c3c; border-color: #e03c3c; }
+/* ⓘ links to the docs: at the end of "Add custom layer…" in the basemap list, and at the left of the
+   custom layer popup's button row */
+.info-link { display: inline-flex; align-items: center; justify-content: center; color: #999; text-decoration: none; flex-shrink: 0; }
+.info-link svg { width: 16px; height: 16px; }
+.info-link:hover, .info-link:focus-visible { color: #ffdc32; }
+.layer-item.layer-add { display: flex; align-items: center; gap: 8px; }
+.layer-add .info-link { margin-left: auto; padding: 2px; border-radius: 3px; }
+.modal-actions .modal-info { margin-right: auto; gap: 7px; height: 30px; padding: 0 8px 0 4px; border-radius: 4px; font-size: 12px; }
+.modal-actions .modal-info svg { width: 20px; height: 20px; }
+.modal-actions .modal-info:hover { background: #2a2a2a; }

@@ -252,8 +252,14 @@
                 <label class="modal-label" for="layer-url">Tile URL</label>
                 <input class="modal-input" id="layer-url" type="text" spellcheck="false" placeholder="https://example.com/tiles/{z}/{x}/{y}.png">
                 <div class="modal-field-hint" id="layer-url-hint">Must start with https:// and contain {x}, {y} and {z}.</div>
-                <p class="modal-note">ⓘ Tiles for this layer are loaded from the server in the URL, not from Esri or OpenStreetMap. That server can see which map area you are viewing. The layer is saved in this browser only.</p>
+                <p class="modal-note">The tiles come from the server in this URL, which can see which part of the map you look at. The layer is saved in this browser only.</p>
                 <div class="modal-actions">
+                    <!-- The docs on custom layers, with tile URLs to try; same icon as in the basemap list -->
+                    <a class="info-link modal-info" href="https://github.com/kluter/TracePoint/blob/main/docs/map-layers.md#custom-map-layers" target="_blank" rel="noopener"
+                       title="Custom layers: how they work, and tile URLs to try" aria-label="Custom layers: how they work, and tile URLs to try">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg>
+                        <span>Help and example URLs</span>
+                    </a>
                     <button type="button" id="btn-layer-cancel">Cancel</button>
                     <button type="submit" id="btn-layer-save" class="btn-primary" disabled>Add</button>
                 </div>
