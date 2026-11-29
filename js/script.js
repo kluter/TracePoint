@@ -2758,23 +2758,31 @@ function escHtml(str) {
 
 function formatExifDate(val) {
     if (!val) return null;
-    if (val instanceof Date) {
-        return val.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-    }
+    const fmt = d => d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+    if (val instanceof Date) return fmt(val);
     // exifr sometimes returns a string "YYYY:MM:DD HH:MM:SS"
     if (typeof val === 'string') {
+        // XMP dates can name their time zone: the time stays as recorded, with the zone behind it.
+        // Not "….000Z", see below
+        const z = val.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/);
+        if (z && !/\.\d{3}Z$/.test(val) && !isNaN(Date.parse(z[1]))) {
+            return `${fmt(new Date(z[1]))} (UTC${z[2] === 'Z' ? '' : z[2]})`;
+        }
         // A date that went through a session file or the autosave is an ISO string
-        if (/^\d{4}-\d{2}-\d{2}T/.test(val) && !isNaN(Date.parse(val))) {
-            return new Date(val).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-        }
+        if (/^\d{4}-\d{2}-\d{2}T/.test(val) && !isNaN(Date.parse(val))) return fmt(new Date(val));
         const m = val.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
-        if (m) {
-            const d = new Date(+m[1], +m[2]-1, +m[3], +m[4], +m[5], +m[6]);
-            return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-        }
+        if (m) return fmt(new Date(+m[1], +m[2]-1, +m[3], +m[4], +m[5], +m[6]));
         return val;
     }
     return String(val);
+}
+
+/* When the file was last changed. Cameras fill this in too, with the time the photo was taken:
+   the same time (with or without a zone behind it) is not an edit. */
+function formatEditedDate(modified, taken) {
+    const edited = formatExifDate(modified);
+    const plain  = s => s && s.replace(/ \(UTC.*\)$/, '');
+    return plain(edited) === plain(formatExifDate(taken)) ? null : edited;
 }
 
 /* exifr hands most coded fields over already translated to text ("Flash did not fire", "Auto",
@@ -2909,6 +2917,7 @@ function renderExifCard() {
             ['Software',      software],
             // — Exposure —
             ['Date',          formatExifDate(date)],
+            ['Edited',        formatEditedDate(pick(e, 'ModifyDate'), date)],
             ['Focal length',  pick(e, 'FocalLength')         != null ? `${e.FocalLength} mm` : null],
             ['35mm equiv',    pick(e, 'FocalLengthIn35mmFilm')!= null ? `${e.FocalLengthIn35mmFilm} mm` : null],
             ['Aperture',      fNumber != null ? `f/${fNumber}` : null],
@@ -2955,8 +2964,8 @@ function renderExifCard() {
             '<div class="exif-card-header">Image metadata</div>' +
             '<table class="exif-table">' +
             rows.map(([k, v]) => k === 'GPS'
-                ? `<tr><td>${escHtml(k)}</td><td>${escHtml(v)}<button class="exif-copy-btn" data-action="copy-coords" data-coords="${escHtml(v)}" title="Copy coordinates"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M2 11V2h9"/></svg></button></td></tr>`
-                : `<tr><td>${escHtml(k)}</td><td>${escHtml(v)}</td></tr>`
+                ? `<tr><td>${escHtml(k)}</td><td><div class="exif-value">${escHtml(v)}<button class="exif-copy-btn" data-action="copy-coords" data-coords="${escHtml(v)}" title="Copy coordinates"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M2 11V2h9"/></svg></button></div></td></tr>`
+                : `<tr><td>${escHtml(k)}</td><td><div class="exif-value">${escHtml(v)}</div></td></tr>`
             ).join('') +
             '</table>' + gpsBtn + rayBtn;
     } catch (err) {
@@ -3044,6 +3053,24 @@ function addExifRay() {
     if (magneticDirection(s.exif)) showToast('The camera recorded a magnetic bearing: the ray can be off true north by the local declination.');
 }
 
+/* Keeps the open card inside the photo panel: never wider than it, moved right where its left edge
+   would be cut off, and scrolling where it would run past the bottom */
+function fitExifCard() {
+    const card = document.getElementById('exif-card');
+    if (card.style.display === 'none') return;
+    const gap   = 12;
+    const panel = document.getElementById('image-panel').getBoundingClientRect();
+    const wrap  = document.getElementById('exif-wrap').getBoundingClientRect();
+    card.style.setProperty('--room', `${Math.max(0, panel.width - 2 * gap)}px`);
+    card.style.maxHeight = `${Math.max(0, panel.bottom - card.getBoundingClientRect().top - gap)}px`;
+    const cut = panel.left + gap - (wrap.right - card.getBoundingClientRect().width);
+    card.style.right = cut > 0 ? `${-cut}px` : '';
+}
+/* The panel follows the divider and the window; the line bar gets taller when its lines wrap */
+const exifCardFit = new ResizeObserver(fitExifCard);
+exifCardFit.observe(document.getElementById('image-panel'));
+exifCardFit.observe(document.getElementById('line-bar'));
+
 /* Button toggle */
 document.getElementById('btn-exif').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3054,6 +3081,7 @@ document.getElementById('btn-exif').addEventListener('click', (e) => {
     } else {
         renderExifCard();
         card.style.display = 'block';
+        fitExifCard();
     }
 });
 

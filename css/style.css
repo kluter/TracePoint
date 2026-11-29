@@ -816,9 +816,11 @@ button.btn-primary:hover:not(:disabled) { background: #004a6e; color: #fff; }
 .exif-card {
     position: absolute; top: 100%; left: 0;
     background: #151515; border: 1px solid #2a2a2a;
-    border-radius: 6px; min-width: 260px;
-    box-shadow: 0 4px 16px #000a;
-    overflow: hidden; z-index: 1000;
+    border-radius: 6px; box-sizing: border-box;
+    /* max-content: the parent is only as wide as the button. --room is the panel's width (fitExifCard in script.js) */
+    width: max-content; min-width: min(260px, var(--room, 100vw)); max-width: min(380px, var(--room, 100vw));
+    box-shadow: 0 4px 16px #000a; z-index: 1000;
+    overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #333 transparent;
 }
 .exif-card-header {
     padding: 10px 14px; background: #1a1a1a;
@@ -830,10 +832,12 @@ button.btn-primary:hover:not(:disabled) { background: #004a6e; color: #fff; }
     padding: 6px 0;
 }
 .exif-table tr td {
-    padding: 5px 14px; font-size: 11px; line-height: 1.4;
+    padding: 5px 14px; font-size: 11px; line-height: 1.4; vertical-align: top;
 }
 .exif-table tr td:first-child { color: #555; white-space: nowrap; padding-right: 8px; }
-.exif-table tr td:last-child  { color: #bbb; white-space: nowrap; }
+.exif-table tr td:last-child  { color: #bbb; overflow-wrap: anywhere; }
+/* A long description or keyword list scrolls in its own row, six lines high */
+.exif-value { max-height: 8.4em; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #333 transparent; }
 .exif-empty {
     padding: 12px 14px; font-size: 11px; color: #555; font-style: italic;
 }
