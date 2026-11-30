@@ -6,7 +6,7 @@
     <meta name="author" content="Pawel Kluter">
     <!-- Only the bundled scripts may run. Map tiles and custom layers may come from any https server;
          blob: is for the dropped photo and MapLibre's worker. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https:; worker-src 'self' blob:; child-src blob:; object-src 'none'; base-uri 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https:; worker-src 'self' blob:; child-src blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
     <title>TracePoint</title>
     <link rel="stylesheet" href="css/maplibre-gl.css">
     <script type="module" src="js/maplibre-loader.js"></script>
@@ -264,6 +264,20 @@
                     <button type="submit" id="btn-layer-save" class="btn-primary" disabled>Add</button>
                 </div>
             </form>
+        </div>
+    </div>
+    <!-- Two tabs had different work when this one took over the autosave (askWhichVersion in script.js) -->
+    <div id="version-modal" class="modal-backdrop" style="display:none">
+        <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="version-title" aria-describedby="version-text">
+            <div class="help-header"><span id="version-title">Which version do you want to keep?</span></div>
+            <div class="modal-body">
+                <p class="modal-note" id="version-text"></p>
+                <div class="modal-actions">
+                    <button type="button" id="btn-version-export">Export this tab's work</button>
+                    <button type="button" id="btn-version-saved">Load the saved one</button>
+                    <button type="button" id="btn-version-mine" class="btn-primary">Keep this tab's</button>
+                </div>
+            </div>
         </div>
     </div>
     <div id="toast-container" aria-live="polite"></div>

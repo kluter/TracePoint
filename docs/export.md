@@ -12,7 +12,7 @@ Per image that has something on the map:
 |---|---|---|
 | Estimated position | point | where the rays cross; two or more lines |
 | Error ellipse | polygon | three or more lines |
-| Ray of each line | line | 50 km behind P1 to 50 km ahead, with a vertex every 5 km so it follows the great circle as on the map |
+| Ray of each line | line | 50 km behind P1 to 50 km ahead (or to P2 where that is farther), with a vertex every 5 km and at P2, so it follows the great circle as on the map |
 | Map points | points | L1 P1, L1 P2, … |
 
 The EXIF direction ray is included and marked as such; like on the map, it is not part of the position. Images without anything on the map are left out.

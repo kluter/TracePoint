@@ -16,7 +16,7 @@ Draw a vertical line across a photograph and it passes through objects at differ
 
 Repeat for a second line and you get a second ray. **Where the rays cross is where the photographer was standing.**
 
-The more lines you add, the more rays are generated and the more robustly the intersection is averaged. This is a photographic application of the surveying technique known as **[Resection by Intersection](https://en.wikipedia.org/wiki/Position_resection_and_intersection)**, the same principle used to triangulate a position from known landmarks.
+The more lines you add, the more rays are generated and the more robustly the position is determined. This is a photographic application of the surveying technique known as **[Resection by Intersection](https://en.wikipedia.org/wiki/Position_resection_and_intersection)**, the same principle used to triangulate a position from known landmarks.
 
 ---
 
@@ -87,17 +87,17 @@ When three or more lines are used, a dashed ellipse appears around the estimated
 ![Ellipse comparison](assets/ellipse_comparison.png)
 The ideal result is a small, round ellipse. If you see a large or elongated one, adding a line at a different angle usually improves it significantly.
 
-How it is computed: every pair of rays produces a crossing point, and those crossings form a small cloud around the estimated origin. The ellipse is fitted to that cloud using [Eigendecomposition](https://en.wikipedia.org/wiki/Eigendecomposition_of_a_matrix). It stretches in the direction the crossings are most scattered and stays narrow where they agree.
+How it is computed: the estimated position is the spot closest to all rays at once ([least squares](https://en.wikipedia.org/wiki/Least_squares)). How far the rays miss it sets the size of the ellipse, the angles between them its shape: it stretches in the direction they say least about. It holds the true position with 80 % probability, as long as the lines are only off by chance (clicks, small alignment errors) and about equally; a landmark that was mistaken for another is not covered. Three lines say little about their own error, so their ellipse is drawn larger, and for a single photo it can still come out too small when the three happen to meet almost in one spot. More lines make it more reliable.
 
 ---
 
 ## Limitations
 
-Intersection uses flat-plane geometry on lat/lon coordinates, with each ray extending 50 km. For most photography this is accurate to within a few metres, as long as the furthest reference landmark is within roughly 10 km of the camera. Accuracy degrades with:
+Rays and the estimated position are computed along great circles on a spherical Earth. Each ray is drawn 50 km either way, or as far as its second point; the position can lie beyond that. Lines that all cross at less than 0.5°, or only more than 1000 km from every map point, give no position. At long distances a small error in a point grows with the distance from the camera, so place the two points of a line far apart. Accuracy degrades with:
 
 - **Steep mountainous terrain:** landmarks far above or below the camera shift the apparent bearing.
 - **Aerial photography:** shooting downward from a plane or drone has the same effect.
-- **Very long rays:** reference points more than 20 to 30 km apart, where the curvature of the Earth starts to matter.
+- **Very long distances:** beyond some tens of kilometres, the difference between a sphere and the true shape of the Earth and the bending of light in the air start to matter.
 - **Heavily distorted lenses:** fisheye or extreme wide-angle lenses bend straight lines.
 
 ---

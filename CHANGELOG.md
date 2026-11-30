@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- **Estimated positions can change, also in saved work.** The position is now the spot closest to all lines at once (least squares), not the mean of all crossings. With lines well spread out little changes; two nearly parallel lines among three or more no longer pull it away (in a test with lines at 0°, 2° and 90°, the typical error fell from 55 m to 6 m)
+- The position is computed on the sphere, so it also holds at long distances (before, one test case at 52° latitude was 14 m off at 10 km and 218 m at 40 km) and across the 180° meridian. Rays on the map follow the same great circles
+- The confidence ellipse now has a fixed meaning: it holds the true position with 80 % probability, whatever the number of lines, as long as they are only off by chance. With three lines it is usually larger than before
+- Lines that cross nowhere usable (all at less than 0.5°, or more than 1000 km from every map point) give no position, and the hint says so
+- Fixed: nearly parallel lines could stop point placement with an error, and the next reload deleted the whole autosave. Saved work that cannot be restored is now always kept, and autosave pauses
+- Fixed: a second tab could erase or replace the saved work when the first one was closed or reloaded. A tab takes over autosave only while it is on screen, and loads newer saved work first. If both tabs have changes, it asks which version to keep
+- Fixed: a photo too large for the browser storage kept the lines and points from being autosaved too
+- Fixed: autosave stopped until a reload if the browser closed its storage connection
+- Fixed: Google Maps place links dropped the pin in the middle of the map instead of on the place
+- Fixed: holding a map key or dragging with the middle button changed the address on every frame. Firefox and Safari limit that, and an error there left the map keys dead until a reload
+- Fixed: deleting a point while dragging its marker blocked undo; deleting or selecting a line while dragging one moved another. Holding a key down now does its action once, so holding `R` or `Del` no longer deletes line after line
+- Fixed: the hint said "Position found" without one, for example with one line and the EXIF ray
+- TracePoint says so when WebGL 2 is missing, and starts when the browser blocks its storage (settings and work are then not saved)
+- Contrast, brightness, saturation and invert no longer redraw the photo
+- A custom layer or Wayback tile that meets an overloaded server is tried once more instead of asking for up to five coarser tiles
+- Fixed: altitudes below sea level lost their minus sign; exposures such as 0.8 s showed as 1/1s; a bearing could read 360° instead of 000°
+- Fixed: a control character in an image name broke the KML file; street-level imagery could search past 180° on a repeat of the 2D map; rays across the 180° meridian were drawn around the world
+- Fixed: a small window changed the remembered width of the photo side; after **Start fresh** the first image had another colour; a session file that could not be read gave no message
+- Map errors are logged in the browser console again; less work while the map or mouse moves; unused styles removed; the page can no longer send forms anywhere (Content-Security-Policy)
+
 ## v2.14.0
 
 - An ⓘ next to **Add custom layer…** in the basemap list, and **Help and example URLs** in its popup, open the docs on custom layers with tile URLs to try. The popup has a shorter note and text that is easier to read

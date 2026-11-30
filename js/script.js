@@ -15,6 +15,12 @@ const lineBar       = document.getElementById("line-bar");
 
 let pulseFrameId = null;
 
+/* Settings in localStorage. A browser that blocks site data throws on every access: the settings are
+   then simply not remembered, and TracePoint still starts. */
+function prefGet(key)        { try { return localStorage.getItem(key); } catch (err) { return null; } }
+function prefSet(key, value) { try { localStorage.setItem(key, value); } catch (err) { /* not remembered */ } }
+function prefRemove(key)     { try { localStorage.removeItem(key); } catch (err) { /* nothing stored */ } }
+
 /* Geo maths constants (functions: see GEO MATHS at the end) */
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
@@ -33,7 +39,7 @@ const KEY_LAYOUTS = {
              measure: 'KeyM', north: 'KeyN', topDown: 'KeyT',
              panUp: 'KeyW', panLeft: 'KeyA', panDown: 'KeyS', panRight: 'KeyD', turnLeft: 'KeyQ', turnRight: 'KeyE' }
 };
-let keyLayout = localStorage.getItem(KEY_LAYOUT_STORE) === 'map' ? 'map' : 'photo';
+let keyLayout = prefGet(KEY_LAYOUT_STORE) === 'map' ? 'map' : 'photo';
 let keyNames = null;   // physical key → its letter on this keyboard; only Chrome and Edge tell, others show US letters
 
 /* The letter to show for a physical key, and for an action of the active layout ('' if it has no key) */
@@ -138,15 +144,17 @@ function sess() { return sessions[activeSessionIndex]; }
 
 /* ---- EXPORT STATE (functions: see EXPORT WITH PHOTOS below) ---- */
 const EXPORT_PHOTOS_KEY = 'tp-export-photos';   // localStorage: '1' = exported files carry the photos
-let exportPhotos = localStorage.getItem(EXPORT_PHOTOS_KEY) === '1';
+let exportPhotos = prefGet(EXPORT_PHOTOS_KEY) === '1';
 
 /* ---- AUTOSAVE STATE (functions: see AUTOSAVE below) ---- */
 const AUTOSAVE_KEY = 'tp-autosave';   // localStorage: '0' = switched off
-let autosaveOn    = localStorage.getItem(AUTOSAVE_KEY) !== '0';
+let autosaveOn    = prefGet(AUTOSAVE_KEY) !== '0';
 let autosaveReady = false;            // false until the restore on start has finished, so the empty start state never overwrites saved work
 let autosavePaused = false;           // the saved work could not be read on start: nothing is written over it until it is deleted on purpose or read after a reload
 let autosaveTimer = null;
 let autosaveOwner = !navigator.locks; // only one tab writes the store (see claimAutosave); no Web Locks API: single-tab behaviour
+let autosaveBase  = { live: '[]', saved: '[]' };   // the work this tab started from, here and in the store (see takeOverAutosave)
+let autosaveRestored = null;          // promise: the restore on start has finished
 
 /* ---- INTERACTION STATE (not per-session) ---- */
 const state = {
@@ -155,11 +163,19 @@ const state = {
     mapPointTarget:  null,  // { lineIndex, pointIndex }: the point the next map click places
     selectedPoint:   null,  // { lineIndex, pointIndex }: picked on the photo or on the map, highlighted on both
     showOriginal:    false, // the photo is drawn without its display adjustments (see toggleOriginal)
-    press:           null,  // { lineIndex, wasActive, x, y, imgY }: mouse down on a line, not yet a drag or a click
+    press:           null,  // { line, lineIndex, wasActive, x, y, imgY }: mouse down on a line, not yet a drag or a click
     isDragging:      false,
+    dragLine:        null,  // the line being moved while isDragging
     pointDrag:       null,  // { line, pt, origY } while a point is slid along its line on the image
     _horizonMouse:   null
 };
+/* A press or drag on the photo ends without a result: what it was about is being deleted or left */
+function dropPhotoDrag() {
+    state.press = null;
+    state.isDragging = false;
+    state.dragLine = null;
+    state.pointDrag = null;
+}
 let markerDrag = null;   // { marker, pt, origin: {lat, lng}, cancelled } while a geo marker is dragged on the map
 
 /* ---- UNDO / REDO for lines and points ----
@@ -271,9 +287,26 @@ let skyApplied = 'sky';   // the map's style starts with the sky and without haz
    next to the basemap dropdown and remembered in this browser. Zoomed in, MapLibre turns the globe
    into the flat map by itself, so the work looks the same in both. See GLOBE for stars and spin. */
 const PROJECTION_KEY = 'tp-projection';
-let projection = localStorage.getItem(PROJECTION_KEY) === 'mercator' ? 'mercator' : 'globe';
+let projection = prefGet(PROJECTION_KEY) === 'mercator' ? 'mercator' : 'globe';
 
-const map = new maplibregl.Map({
+/* Without a map nothing below can run: say why, instead of a page that does nothing */
+function createMap(options) {
+    try { return new maplibregl.Map(options); }
+    catch (err) {
+        const note = document.createElement('div');
+        note.id = 'start-error';
+        note.setAttribute('role', 'alert');
+        let webgl = false;
+        try { webgl = !!document.createElement('canvas').getContext('webgl2'); } catch (e) { /* no */ }
+        note.textContent = webgl
+            ? 'TracePoint could not start its map. Update your browser, then reload the page.'
+            : 'TracePoint needs WebGL 2 to draw its map, and this browser does not provide it. Switch on hardware acceleration (in a virtual machine: 3D acceleration) or use another browser, then reload the page.';
+        document.body.appendChild(note);
+        throw err;
+    }
+}
+
+const map = createMap({
     container: 'map-container',
     // Empty style; raster sources are added below. Sky and haze follow the settings once the map has loaded.
     style: { version: 8, sources: {}, layers: [], sky: { ...SKY_ON, ...SKY_NO_HAZE }, projection: { type: projection } },
@@ -310,8 +343,9 @@ let mapReady = false;   // sources and layers can only be added once the style h
     window.addEventListener('mousemove', (e) => {
         if (!last) return;
         if (!(e.buttons & 4)) return stop();   // button was released outside the window
-        map.panBy([last.x - e.clientX, last.y - e.clientY], { duration: 0 });
+        const by = [last.x - e.clientX, last.y - e.clientY];
         last = { x: e.clientX, y: e.clientY };
+        map.panBy(by, { duration: 0 });
     });
     window.addEventListener('mouseup', (e) => { if (e.button === 1 && last) stop(); });
     window.addEventListener('blur', stop);
@@ -348,7 +382,20 @@ function writeViewHash() {
     let hash = `#${v.center.lat.toFixed(5)},${v.center.lng.toFixed(5)},${v.zoom.toFixed(2)}`;
     const bearing = Math.round(((v.bearing % 360) + 360) % 360) % 360, pitch = Math.round(v.pitch);   // compass style, 0–359
     if (bearing || pitch) hash += `,${bearing},${pitch}`;
-    if (hash !== location.hash) history.replaceState(null, '', hash);
+    if (hash !== location.hash) setAddress(hash);
+}
+
+/* Browsers limit how often the address may change, and Firefox and Safari throw an error past that.
+   It is only the address: the next move writes it again. */
+function setAddress(url) {
+    try { history.replaceState(null, '', url); } catch (err) { /* too often */ }
+}
+
+/* Held keys and a middle-button drag end a move on every frame: the address waits for a short rest */
+let viewHashTimer = null;
+function scheduleViewHash() {
+    clearTimeout(viewHashTimer);
+    viewHashTimer = setTimeout(writeViewHash, 250);
 }
 
 /* The view the address held when the page opened, read once, before the map writes its own view into
@@ -357,17 +404,21 @@ function writeViewHash() {
 const START_VIEW = parseViewHash(location.hash);
 if (START_VIEW) applyMapView(START_VIEW);
 // Not on every frame of the globe's spin (see GLOBE): the browser throttles that many history writes
-map.on('moveend', (e) => { if (!e.spin) writeViewHash(); });
+map.on('moveend', (e) => { if (!e.spin) scheduleViewHash(); });
 map.on('moveend', (e) => { if (!e.spin) scheduleAutosave(); });
 
 /* ---- MAP BAR READOUT: bearing (compass style, 0–359), tilt and zoom of the live view ---- */
 const mapReadout = document.getElementById('map-readout');
+let mapReadoutShown = '';
 function updateMapReadout() {
     const bearing = Math.round(((map.getBearing() % 360) + 360) % 360) % 360;
-    mapReadout.innerHTML =
+    const html =
         `<span><i>Bearing</i><b>${bearing}°</b></span>` +
         `<span><i>Tilt</i><b>${Math.round(map.getPitch())}°</b></span>` +
         `<span><i>Zoom</i><b>${map.getZoom().toFixed(1)}</b></span>`;
+    if (html === mapReadoutShown) return;   // panning and the spin change none of the three
+    mapReadoutShown = html;
+    mapReadout.innerHTML = html;
 }
 map.on('move', updateMapReadout);
 updateMapReadout();
@@ -471,14 +522,14 @@ const CUSTOM_LAYERS_KEY = 'tp-custom-layers';
 
 function loadCustomLayers() {
     try {
-        const list = JSON.parse(localStorage.getItem(CUSTOM_LAYERS_KEY));
+        const list = JSON.parse(prefGet(CUSTOM_LAYERS_KEY));
         if (!Array.isArray(list)) return [];
         return list.filter(c => c && typeof c.id === 'string' && typeof c.name === 'string' && isValidTileUrl(c.url));
     } catch { return []; }
 }
 
 function saveCustomLayers() {
-    localStorage.setItem(CUSTOM_LAYERS_KEY, JSON.stringify(customLayers));
+    prefSet(CUSTOM_LAYERS_KEY, JSON.stringify(customLayers));
 }
 
 function isValidTileUrl(url) {
@@ -513,10 +564,18 @@ function expandSubdomains(url) {
     return url.includes('{s}') ? ['a', 'b', 'c'].map(s => url.replace('{s}', s)) : [url];
 }
 
+const TILE_BUSY = new Set([429, 502, 503, 504]);   // overloaded or limiting requests: the tile is not missing
+const TILE_RETRY_MS = 1500;
+
 /* Fetch a tile. decode: also return it as a bitmap (needed for cropping, and to tell an image
    from an error page when the server does not label the response as an image). */
 async function fetchTile(url, signal, decode) {
-    const res = await fetch(url, { signal });
+    let res = await fetch(url, { signal });
+    if (TILE_BUSY.has(res.status)) {   // one more try; going on to the parent tiles would only add to the load
+        await new Promise(r => setTimeout(r, TILE_RETRY_MS * (1 + Math.random())));
+        res = await fetch(url, { signal });   // throws at once if the tile is no longer wanted
+        if (TILE_BUSY.has(res.status)) throw Object.assign(new Error('tile server busy'), { busy: true });
+    }
     if (!res.ok) return null;
     const blob = await res.blob();
     if (!decode && blob.type.startsWith('image/')) return { blob, bmp: null };
@@ -537,7 +596,7 @@ maplibregl.addProtocol('fallback', async (params, abort) => {
 
         let got;
         try { got = await fetchTile(url, abort.signal, level > 0); }
-        catch (e) { if (abort.signal.aborted) throw e; got = null; }
+        catch (e) { if (abort.signal.aborted || e.busy) throw e; got = null; }
         if (!got) continue;
 
         if (level === 0) {
@@ -566,7 +625,7 @@ function setTileSet(id) {
     const set = allTileSets().find(s => s.id === id) || TILE_SETS[0];
     const previous = activeTileSetId;
     activeTileSetId = set.id;
-    localStorage.setItem('tp-tileset', set.id);
+    prefSet('tp-tileset', set.id);
     if (!mapReady) return;   // applied again from the map's load handler
     // Picking Esri Wayback always starts on the newest imagery: no earlier date is remembered.
     // Without the release list yet, the list sets the newest once it is in (waybackLoadConfig).
@@ -625,16 +684,29 @@ function applyTileDetail(newSources = false) {
 }
 map.on('pitch', () => applyTileDetail());
 
+/* With a listener for errors MapLibre no longer logs them itself. Each kind is logged once; a missing
+   tile is no error (see ELEVATION_SOURCES). */
+const mapErrorsLogged = new Set();
+map.on('error', (e) => {
+    if (e.error?.status === 404 || /missing at all fallback/.test(e.error?.message)) return;
+    const key = `${e.sourceId || ''}|${e.error?.status ?? e.error?.message}`;
+    if (mapErrorsLogged.has(key)) return;
+    mapErrorsLogged.add(key);
+    console.warn('Map:', e.sourceId || '', e.error);
+});
+
 /* Mirrors Leaflet's 'tileerror' toast: shown once per custom layer */
 map.on('error', (e) => {
     if (tileErrorShown || !e.sourceId || !activeTileLayerIds.includes(e.sourceId)) return;
     const set = allTileSets().find(s => s.id === activeTileSetId);
     if (!set || !set.custom) return;
     tileErrorShown = true;
-    showToast('Custom layer failed to load — check the URL.');
+    showToast(/tile server busy/.test(e.error?.message)
+        ? 'The server of the custom layer is busy or limits requests: some tiles are missing. Try again in a moment.'
+        : 'Custom layer failed to load — check the URL.');
 });
 
-setTileSet(localStorage.getItem('tp-tileset') || 'esri-sat');
+setTileSet(prefGet('tp-tileset') || 'esri-sat');
 
 /* ---- ESRI WAYBACK ----
    Esri's World Imagery as published since 2014, as a basemap with a timeline at the top of the map.
@@ -649,7 +721,7 @@ setTileSet(localStorage.getItem('tp-tileset') || 'esri-sat');
    Wayback is picked: the date shown is never remembered, neither in the browser nor in sessions. */
 const WAYBACK_CONFIG_URL = 'https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json';
 const WAYBACK_TILEMAP    = 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tilemap';
-localStorage.removeItem('tp-wayback-release');   // v2.12.0–v2.12.1 remembered the date shown there
+prefRemove('tp-wayback-release');   // v2.12.0–v2.12.1 remembered the date shown there
 const WAYBACK_MIN_ZOOM   = 11;   // tile zoom (map zoom 10, a town on screen); further out Esri's imagery is a
                                  // mosaic of many dates and the timeline would have nothing useful to say
 const WAYBACK_MAX_ZOOM   = 16;   // tile zoom the versions are looked up at, at most: a zoom-16 tile is about
@@ -1040,7 +1112,7 @@ const ELEVATION_SOURCES = {
         }
     }
 };
-let terrainOn = localStorage.getItem('tp-terrain') === '1';
+let terrainOn = prefGet('tp-terrain') === '1';
 let elevationBuilt = null;   // which ELEVATION_SOURCES entry the 'dem' sources were made from
 
 /* (Re)creates the elevation sources and the hillshade layer for the chosen elevation tiles.
@@ -1062,7 +1134,7 @@ function buildElevationSources(id) {
 
 function setTerrain(on) {
     terrainOn = on;
-    localStorage.setItem('tp-terrain', on ? '1' : '0');
+    prefSet('tp-terrain', on ? '1' : '0');
     applyMapSettings();
     syncMapPanel();   // the Height slider depends on it
 }
@@ -1082,7 +1154,7 @@ const MAP_SETTING_RANGES = {   // [min, max, default]
 
 function loadMapSettings() {
     let saved = {};
-    try { saved = JSON.parse(localStorage.getItem(MAP_SETTINGS_KEY)) || {}; } catch (err) { /* start from the defaults */ }
+    try { saved = JSON.parse(prefGet(MAP_SETTINGS_KEY)) || {}; } catch (err) { /* start from the defaults */ }
     const s = {
         hillshade: saved.hillshade === true, buildings: saved.buildings === true, distantDetail: saved.distantDetail === true,
         elevation: ELEVATION_SOURCES[saved.elevation] ? saved.elevation : 'aws',
@@ -1159,7 +1231,7 @@ function setMapSetting(key, value) {
     // The zoom limits push each other instead of crossing
     if (key === 'minZoom' && value > mapSettings.maxZoom) mapSettings.maxZoom = value;
     if (key === 'maxZoom' && value < mapSettings.minZoom) mapSettings.minZoom = value;
-    localStorage.setItem(MAP_SETTINGS_KEY, JSON.stringify(mapSettings));
+    prefSet(MAP_SETTINGS_KEY, JSON.stringify(mapSettings));
     applyMapSettings();
     syncMapPanel();
 }
@@ -1496,6 +1568,12 @@ function parseCoordinates(text) {
     if (/^https?:\/\//i.test(s)) {
         const known = parseCoordinateUrl(s);   // Apple, Bing, Yandex, OpenStreetMap, Lookmap, Baidu, Google Earth search, lat=/lon=
         if (known !== undefined) return known;
+        // A Google Maps place link: "@" is only the middle of the map, the place itself follows as
+        // !3dLAT!4dLNG. With several places the map decides. "@…,3a" is Street View: the photo's own spot
+        if (/^https?:\/\/([a-z0-9-]+\.)*google\.[a-z.]+\//i.test(s) && !/@[-\d.,]+,3a,/.test(s)) {
+            const places = new Map([...s.replace(/%21/g, '!').matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g)].map(p => [p[0], p]));
+            if (places.size === 1) { const [p] = places.values(); return validLatLng(+p[1], +p[2]); }
+        }
         const m = s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) ||
                   s.match(/[?&](?:q|ll|query|center)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);
         return m ? validLatLng(+m[1], +m[2]) : null;
@@ -1905,23 +1983,29 @@ const GUIDE_STEPS = [
 const guideEl   = document.getElementById('guide');
 const imageHint = document.getElementById('image-hint');
 
+/* The first line that still needs work. The EXIF ray does not count: the position is found without it. */
+function guideLine(s) {
+    return s.lines.findIndex(l => l.source !== 'exif' && (l.points.length < 2 || l.points.some(p => !p.geo)));
+}
+
 /* Which step is next, the hint for the bottom bar, and overall progress 0–1.
    Progress counts finished work (image, then per line: created, aligned, 2 points, 2 map points,
    for the two lines a position needs), so the rail only ever grows while steps 2–5 repeat. */
 function guideStatus() {
     const s = sess();
+    const own = s.lines.filter(l => l.source !== 'exif');
     const UNITS_PER_LINE = 6, TOTAL = 1 + 2 * UNITS_PER_LINE;
     let done = s.imgElement ? 1 : 0;
-    s.lines.slice(0, 2).forEach(l => {
+    own.slice(0, 2).forEach(l => {
         done += 1 + (l.pristine ? 0 : 1) + Math.min(l.points.length, 2) + l.points.filter(p => p.geo).length;
     });
     const progress = Math.min(done / TOTAL, 1);
 
     if (!s.imgElement) return { idx: 0, progress, hint: 'Drop or paste an image, or browse' };
-    if (s.lines.length === 0) return { idx: 1, progress, hint: `Press ${keyFor('newLine')} for a new line` };
+    if (own.length === 0) return { idx: 1, progress, hint: `Press ${keyFor('newLine')} for a new line` };
 
     // The first line that still needs work drives the guide
-    const lIdx = s.lines.findIndex(l => l.points.length < 2 || l.points.some(p => !p.geo));
+    const lIdx = guideLine(s);
     if (lIdx !== -1) {
         const line = s.lines[lIdx], L = `L${lIdx + 1}`;
         if (line.pristine) return { idx: 2, progress, hint: `Drag ${L} onto a road, shadow or edge` };
@@ -1937,8 +2021,11 @@ function guideStatus() {
         }
         return { idx: 4, progress, hint: `Press ${keyFor('nextPoint')} to place ${L} · P${pIdx + 1} on the map` };
     }
-    if (s.lines.length < 2) return { idx: 5, progress, hint: `Press ${keyFor('newLine')} for a second line` };
-    if (s.lines.length === 2) return { idx: 6, progress, hint: 'Position found · a third line adds an ellipse' };
+    if (own.length < 2) return { idx: 5, progress, hint: `Press ${keyFor('newLine')} for a second line` };
+    if (!s.mapObjects.intersectionLatLng) {
+        return { idx: 5, progress: Math.min(progress, (TOTAL - 1) / TOTAL), hint: 'No usable crossing · try a line at another angle' };
+    }
+    if (own.length === 2) return { idx: 6, progress, hint: 'Position found · a third line adds an ellipse' };
     return { idx: 6, progress, hint: 'Done · more lines tighten the ellipse' };
 }
 
@@ -1964,12 +2051,12 @@ function guideAction(i) {
     if (i === 1 || i === 5) { btnAddLine.click(); return; }
     const s = sess();
     if (i === 3) {   // select the line that still needs points; the points themselves are clicks on the line
-        const lIdx = s.lines.findIndex(l => l.points.length < 2);
+        const lIdx = guideLine(s);
         if (lIdx !== -1) selectLine(lIdx);
         return;
     }
     if (i === 4) {
-        const lIdx = s.lines.findIndex(l => l.points.length >= 2 && l.points.some(p => !p.geo));
+        const lIdx = guideLine(s);
         if (lIdx !== -1) startMapPoint(lIdx, s.lines[lIdx].points.findIndex(p => !p.geo));
     }
 }
@@ -2069,6 +2156,7 @@ function updateLineManager() {
    LINE / POINT LOGIC
    ============================================================ */
 function deleteLine(idx) {
+    dropPhotoDrag();
     clearMapObjectsForLine(idx);
     sess().lines.splice(idx, 1);
     sess().mapObjects.geoMarkers.splice(idx, 1);
@@ -2087,6 +2175,7 @@ function deleteLine(idx) {
 }
 
 function deletePoint(lIdx, pIdx) {
+    dropPhotoDrag();
     sess().lines[lIdx].points.splice(pIdx, 1);
     if (state.mode === 'map-point' && state.mapPointTarget &&
         state.mapPointTarget.lineIndex === lIdx) {
@@ -2239,7 +2328,7 @@ document.addEventListener('keydown', (e) => {
     // Delete / Backspace — the selected point (or the one waiting for its map click), else the active line
     if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        if (state.mode === 'horizon') return;
+        if (e.repeat || state.mode === 'horizon') return;   // one press, one deletion
         const pt = state.selectedPoint || (state.mode === 'map-point' ? state.mapPointTarget : null);
         if (pt && sess().lines[pt.lineIndex]?.points[pt.pointIndex]) deletePoint(pt.lineIndex, pt.pointIndex);
         else if (state.activeLineIndex !== -1) deleteLine(state.activeLineIndex);
@@ -2261,7 +2350,7 @@ document.addEventListener('keydown', (e) => {
     if (!action) return;
     e.preventDefault();
     if (MOVE_ACTIONS.has(action)) { holdMapMove(action); return; }
-    KEY_ACTIONS[action]?.(e);
+    if (!e.repeat) KEY_ACTIONS[action]?.();   // holding a key down does its action once
 });
 
 /* What each action of a key layout does */
@@ -2290,13 +2379,13 @@ const KEY_ACTIONS = {
         if (card.style.display === 'none') showHelp(false); else hideHelp();
     },
     // Measure a distance on the map (again to clear)
-    measure(e) {
-        if (!e.repeat) { if (measure.active) clearMeasure(); else startMeasure(); }
+    measure() {
+        if (measure.active) clearMeasure(); else startMeasure();
     },
     // Same as clicking the compass: reset bearing and tilt
     north() { map.resetNorthPitch(); },
     // Look straight down; the bearing stays
-    topDown(e) { if (!e.repeat) map.easeTo({ pitch: 0 }); }
+    topDown() { map.easeTo({ pitch: 0 }); }
 };
 
 /* Map layout: while W A S D are held the map glides in screen directions, so "up" stays up on a turned map;
@@ -2318,12 +2407,12 @@ function mapMoveStep(now) {
     if (!h.size) { mapMove.frame = null; return; }
     const dt = Math.min(0.05, (now - mapMove.last) / 1000);   // a stalled frame does not jump the map
     mapMove.last = now;
+    mapMove.frame = requestAnimationFrame(mapMoveStep);   // first, so an error below cannot leave the keys dead
     const dx = (h.has('panRight') ? 1 : 0) - (h.has('panLeft') ? 1 : 0);
     const dy = (h.has('panDown') ? 1 : 0) - (h.has('panUp') ? 1 : 0);
     const turn = (h.has('turnRight') ? 1 : 0) - (h.has('turnLeft') ? 1 : 0);
     if (dx || dy) map.panBy([dx * MOVE_SPEED * dt, dy * MOVE_SPEED * dt], { animate: false });
     if (turn) map.setBearing(map.getBearing() + turn * TURN_SPEED * dt);
-    mapMove.frame = requestAnimationFrame(mapMoveStep);
 }
 
 function stopMapMove() { mapMove.held.clear(); }
@@ -2338,7 +2427,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopM
 /* Switch the key layout: saved in this browser; the help card, guide and tooltips follow */
 function setKeyLayout(name) {
     keyLayout = name === 'map' ? 'map' : 'photo';
-    localStorage.setItem(KEY_LAYOUT_STORE, keyLayout);
+    prefSet(KEY_LAYOUT_STORE, keyLayout);
     stopMapMove();
     showKeyLayout();
 }
@@ -2565,10 +2654,9 @@ function switchToSession(idx) {
     state.mapPointTarget  = null;
     state.selectedPoint   = null;
     state.showOriginal    = false;
-    state.press           = null;
-    state.isDragging      = false;
-    state.pointDrag       = null;
     state._horizonMouse   = null;
+    dropPhotoDrag();
+    cancelMarkerDrag();   // its image is left: the marker goes back, as with Esc
 
     // Save outgoing session's map position (guard: session may already be gone if called from removeSession)
     if (sessions[activeSessionIndex]) {
@@ -2734,6 +2822,8 @@ function loadImage(file, s = sess(), fromStore = false, onReady = null) {
         s.currentObjectURL = url;
         s.imgElement = img;
         s.imageFile = file;
+        s.photoIsNew = !fromStore;       // not in the saved copy this tab started from (see workPrint)
+        s.photoSaveFailed = false;
         s.imageFilename = file.name || s.imageFilename;
         s.pendingImageFilename = null;
         if (!isRestore && file.name && !s.renamed) s.name = file.name.replace(/\.[^.]+$/, '');
@@ -2847,7 +2937,7 @@ function formatEditedDate(modified, taken) {
    "Rotate 90 CW"); the raw numbers are handled too, for files read with other settings. */
 function formatExposure(val) {
     if (!finite(val) || val <= 0) return null;
-    if (val >= 1) return `${+val.toFixed(1)}s`;
+    if (val > 0.25) return `${+val.toFixed(1)}s`;   // 0.3 s, 0.8 s, 2 s: as a fraction they would be rounded off
     const denom = Math.round(1 / val);
     return `1/${denom}s`;
 }
@@ -2955,6 +3045,16 @@ function exifLatLng(e) {
     return validLatLng(lat, lng);
 }
 
+/* Altitude in metres. The number itself has no sign: GPSAltitudeRef 1 (or 3) says it is below sea level.
+   That byte may come as a number or a one-element array, which a session file turns into { "0": 1 }. */
+function exifAltitude(e) {
+    const alt = dmsToDecimal(e.GPSAltitude);
+    if (!finite(alt)) return null;
+    const ref = e.GPSAltitudeRef;
+    const below = [1, 3].includes(Number(ref && typeof ref === 'object' ? ref[0] : ref));
+    return below ? -Math.abs(alt) : alt;
+}
+
 /* GPSImgDirectionRef "M": the camera direction is measured from magnetic north, not true north */
 function magneticDirection(e) {
     return /^m/i.test(String(e?.GPSImgDirectionRef || ''));
@@ -2970,7 +3070,7 @@ function exifRows(e) {
     const pos = exifLatLng(e);
     const lat = pos ? pos.lat : null;
     const lng = pos ? pos.lng : null;
-    const alt = dmsToDecimal(e.GPSAltitude);
+    const alt = exifAltitude(e);
     const dir = finite(e.GPSImgDirection) ? e.GPSImgDirection : null;
     const trk = finite(e.GPSTrack)        ? e.GPSTrack        : null;
     const fNumber  = finite(e.FNumber) ? e.FNumber : apexToFNumber(e.ApertureValue);
@@ -3202,7 +3302,7 @@ document.addEventListener('click', (e) => {
 
 /* ============================================================
    CONTRAST / BRIGHTNESS  (#16)
-   A CSS filter applied while the photo is drawn, so lines and points
+   A CSS filter on the photo canvas (see drawPhoto), so lines and points
    stay crisp and the pixels used for measuring are untouched.
    ============================================================ */
 const adjustWrap   = document.getElementById('adjust-wrap');
@@ -3232,10 +3332,11 @@ function imageFilter(s) {
         : 'none';
 }
 
-/* The photo with its rotation and display filter, drawn into the photo canvas only when the image,
-   the rotation or a slider changes. Lines and points have a canvas of their own at screen size
-   (drawLines), so the pulse animation and every drag frame never touch the full-resolution photo.
-   Browsers without ctx.filter fall back to a CSS filter on the photo canvas. */
+/* The photo with its rotation, drawn into the photo canvas only when the image or the rotation
+   changes. The adjustments are a CSS filter on that canvas: the browser applies it when it puts the
+   picture on screen, so a slider never redraws the full-resolution photo. Lines and points have a
+   canvas of their own at screen size (drawLines), out of reach of the filter; the pulse animation and
+   every drag frame leave the photo alone too. */
 const photoCache = { img: null, key: '' };
 
 /* The largest canvas Chrome and Firefox draw; a bigger photo stays blank (Safari's limits are lower) */
@@ -3251,9 +3352,10 @@ function sizePhotoCanvas(img) {
 }
 
 function drawPhoto(s) {
-    const img = s.imgElement, f = imageFilter(s);
+    const img = s.imgElement;
+    canvas.style.filter = imageFilter(s);
     sizePhotoCanvas(img);
-    const key = `${s.view.rotation}|${f}`;
+    const key = String(s.view.rotation);
     if (photoCache.img === img && photoCache.key === key) return;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3262,10 +3364,7 @@ function drawPhoto(s) {
     ctx.translate(cx, cy);
     ctx.rotate(s.view.rotation * Math.PI / 180);
     ctx.translate(-cx, -cy);
-    if ('filter' in ctx) { ctx.filter = f; canvas.style.filter = ''; }
-    else canvas.style.filter = f;
     ctx.drawImage(img, 0, 0);
-    if ('filter' in ctx) ctx.filter = 'none';
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     photoCache.img = img; photoCache.key = key;
 }
@@ -3324,8 +3423,7 @@ function updateAdjustUI() {
 }
 
 /* Changing an adjustment switches back to the adjusted photo: that is what is being tuned.
-   A slider fires many times per frame while dragged, and every redraw filters the photo at its full
-   size (slow on a 24–50 MP photo), so the photo is redrawn at most once per frame. */
+   A slider fires many times per frame while dragged: the view follows once per frame. */
 let adjustFrame = null;
 function setAdjust(change) {
     change(sess().adjust);
@@ -3430,8 +3528,9 @@ function lineBearing(s, line) {
     const placed = line.points.filter(p => p.geo);
     const pos = s.mapObjects.intersectionLatLng;
     if (placed.length < 2 || !pos) return null;
-    const mid = { lat: (placed[0].geo.lat + placed[1].geo.lat) / 2, lng: (placed[0].geo.lng + placed[1].geo.lng) / 2 };
-    return Math.round(bearingDeg(pos, mid));
+    const a = toVec(placed[0].geo), b = toVec(placed[1].geo);
+    const mid = fromVec(a.map((c, k) => c + b[k]));   // halfway, also across the antimeridian
+    return Math.round(bearingDeg(pos, mid)) % 360;    // 359.7° is 000°, not 360°
 }
 
 function downloadJSON(data, filename) {
@@ -3460,7 +3559,7 @@ function fileSafe(name) {
    After sessionToProject in briatlon's build; the field layout is the same, so his files import too. */
 function setExportPhotos(on) {
     exportPhotos = on;
-    localStorage.setItem(EXPORT_PHOTOS_KEY, on ? '1' : '0');
+    prefSet(EXPORT_PHOTOS_KEY, on ? '1' : '0');
 }
 
 const blobToDataURL = (blob) => new Promise((resolve, reject) => {
@@ -3549,21 +3648,24 @@ const gisUi = {
     button: document.getElementById('btn-gis-export'),
     menu:   document.getElementById('gis-export-menu')
 };
-const GIS_RAY_KM      = 50;   // each way from P1, as on the map
-const GIS_RAY_STEP_KM = 5;    // a vertex every 5 km keeps the ray on its great circle in other software
+const RAY_KM      = 50;   // each way from P1
+const RAY_STEP_KM = 5;    // a vertex every 5 km keeps the ray on its great circle, on the map and in other software
 
 function hasRay(line) { return line.points.filter(p => p.geo).length >= 2; }
 
-/* The ray through a line's two map points, from 50 km behind P1 to 50 km ahead, as [lng, lat] */
-function gisRayCoords(line) {
+/* The ray through a line's two map points as [lng, lat]: from 50 km behind P1 to 50 km ahead, or to P2
+   where that is farther. Through P1 and P2 exactly. Used on the map and in the export. */
+function rayCoords(line) {
     if (!hasRay(line)) return null;
     const [a, b] = line.points.filter(p => p.geo).map(p => p.geo);
-    const bearing = bearingDeg(a, b), coords = [];
-    for (let d = -GIS_RAY_KM; d <= GIS_RAY_KM; d += GIS_RAY_STEP_KM) {
+    const bearing = bearingDeg(a, b), toB = distanceMetres(a, b) / 1000, end = Math.max(RAY_KM, toB);
+    const stops = new Set([toB, end]);
+    for (let d = -RAY_KM; d <= end; d += RAY_STEP_KM) stops.add(d);
+    return [...stops].sort((m, n) => m - n).map(d => {
+        if (d === toB) return [nearLng(b.lng, a.lng), b.lat];
         const p = destinationPoint(a, d < 0 ? bearing + 180 : bearing, Math.abs(d));
-        coords.push([p.lng, p.lat]);
-    }
-    return coords;
+        return [p.lng, p.lat];
+    });
 }
 
 /* What goes out: per image its name, position, ellipse and lines; images with nothing on the map are left out */
@@ -3577,7 +3679,7 @@ function gisGroups() {
             colour:  line.colour || lineColour(lIdx, sIdx),
             source:  line.source || null,
             bearing: lineBearing(s, line),
-            ray:     gisRayCoords(line),
+            ray:     rayCoords(line),
             points:  line.points.map((p, pIdx) => p.geo && { point: `P${pIdx + 1}`, lat: p.geo.lat, lng: p.geo.lng }).filter(Boolean)
         })).filter(l => l.ray || l.points.length)
     })).filter(g => g.lines.length);
@@ -3621,7 +3723,8 @@ function gisGeoJson(groups) {
 const kmlColour = (hex, alpha = 'ff') => alpha + hex.slice(5, 7) + hex.slice(3, 5) + hex.slice(1, 3);
 
 function gisKml(groups) {
-    const x = escHtml;
+    // XML takes no control characters, not even escaped: one in an image name would spoil the whole file
+    const x = (str) => escHtml(String(str).replace(/[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, ''));
     const coords = (list) => gisCoords(list).map(([lng, lat]) => `${lng},${lat},0`).join(' ');
     const point  = (lat, lng) => coords([[lng, lat]]);
     const styleId = (hex) => 'c' + hex.slice(1).toLowerCase();
@@ -3821,6 +3924,7 @@ function importSessions(file) {
             showToast('Invalid TracePoint session file.');
         }
     };
+    reader.onerror = () => showToast(`Could not read ${file.name || 'the file'}.`);
     reader.readAsText(file);
 }
 
@@ -3830,7 +3934,7 @@ function importSessions(file) {
    key "session" holds the same JSON the export writes (all sessions, plus each session's
    id and the active index), key "img:<session id>" holds the image file of a session.
    Nothing leaves the browser. A hard reload does not clear it; the Autosave switch and
-   the Clear button in the session menu do.
+   Start fresh in the session menu do.
    ============================================================ */
 const AUTOSAVE_STORE = 'autosave';
 let autosaveDb = null;        // Promise<IDBDatabase>, opened on first use
@@ -3838,7 +3942,10 @@ let autosaveWarned = false;
 
 /* The store is shared by every tab of this site, and a write removes the images it does not know.
    So only one tab writes: the one holding the Web Lock. A second tab still restores the saved work
-   but keeps its changes to itself until the first tab is closed, then takes over. */
+   but keeps its changes to itself until the first tab is closed, then takes over.
+   Only a tab that is on screen waits for the lock: a reload lets go of it for a moment, and a
+   forgotten tab in the background must not take it then. What was saved meanwhile is never simply
+   written over (see takeOverAutosave). */
 const AUTOSAVE_LOCK = 'tracepoint-autosave';
 
 function claimAutosave() {
@@ -3854,28 +3961,147 @@ function claimAutosave() {
     }).then(() => {
         if (autosaveOwner) return;
         if (autosaveOn) showToast('TracePoint is open in another tab. Autosave is paused here until that tab is closed.');
-        navigator.locks.request(AUTOSAVE_LOCK, () => {
-            autosaveOwner = true;
-            if (autosaveOn && autosaveReady) { sessions.forEach(autosavePutImage); autosaveWrite(); }
-            return hold();
-        }).catch(() => {});
+        let waiting = null, held = false;   // waiting: cancels the request
+        const wait = () => {
+            if (held || waiting || document.hidden) return;
+            const ctrl = waiting = new AbortController();
+            navigator.locks.request(AUTOSAVE_LOCK, { signal: ctrl.signal }, async () => {
+                held = true;
+                await takeOverAutosave();
+                return hold();
+            }).catch(() => {}).finally(() => { if (waiting === ctrl) waiting = null; });
+        };
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) { wait(); return; }
+            if (waiting && !held) { waiting.abort(); waiting = null; }
+        });
+        wait();
     });
 }
+
+/* What counts as work, as text to compare: the images with their names, lines and points, but not the
+   views. Takes the data of sessionToData (plus id) and what the store holds alike. */
+function workPrint(list) {
+    return JSON.stringify(list
+        .filter(d => d && typeof d === 'object' && (d.imageFilename || d.photoIsNew || d.lines?.length))
+        .map(d => [d.id, d.name, d.imageFilename, !!d.photoIsNew, d.view?.rotation || 0,
+                   (d.lines || []).map(l => [l.x, l.colour || null, l.source || null, (l.points || []).map(p => [p.y, p.geo?.lat ?? null, p.geo?.lng ?? null])])]));
+}
+function liveWorkPrint() {
+    return workPrint(sessions.map(s => ({ ...sessionToData(s), id: s.id, photoIsNew: !!(s.imageFile && s.photoIsNew) })));
+}
+
+/* This tab holds the lock now. Until autosaveOwner is set nothing is written. The other tab may have
+   saved newer work since this one opened:
+   - the saved copy is as this tab found it: this tab goes on from there and saves its own changes
+   - nothing was changed here: the newer saved work is loaded
+   - both have changed, or the saved work is gone: the user decides */
+async function takeOverAutosave() {
+    await autosaveRestored;
+    if (!autosaveOn || autosavePaused) { autosaveOwner = true; return; }   // nothing is written in either case
+    let json, data = null;
+    try {
+        json = await autosaveTx('readonly', store => store.get('session'));
+        if (json != null) {
+            data = JSON.parse(json);
+            if (!Array.isArray(data.sessions)) throw new Error('no sessions');
+        }
+    } catch (err) {
+        pauseAutosave();
+        autosaveOwner = true;
+        return;
+    }
+    const saved = data ? workPrint(data.sessions) : '[]';
+    const live  = liveWorkPrint();
+    if (saved !== autosaveBase.saved && saved !== live) {
+        const load = live === '[]' || (live === autosaveBase.live && saved !== '[]') ||
+                     (await askWhichVersion(saved === '[]')) === 'saved';
+        // Switched off or on while the question was open: the saved copy is not the one it was about
+        const same = !autosaveOn ? false
+            : await autosaveTx('readonly', store => store.get('session')).then(now => (now ?? null) === (json ?? null), () => false);
+        if (load && same) {
+            resetWorkspace(false);
+            if (data && !(await restoreSaved(data))) { autosaveOwner = true; return; }
+            renderSessionMenu();
+            showToast(data ? 'The other tab was closed or reloaded. Its saved work is loaded here, and autosave goes on in this tab.'
+                           : 'This tab is empty now, and autosave goes on here.', 'success');
+            autosaveOwner = true;
+            return;
+        }
+        // It was to be loaded but cannot be read any more (or is another one): never write over it
+        if (load && autosaveOn) { pauseAutosave(); autosaveOwner = true; return; }
+    }
+    autosaveOwner = true;
+    if (autosaveOn) { sessions.forEach(autosavePutImage); autosaveWrite(); }
+}
+
+/* Resolves with 'mine' or 'saved'. No way around an answer: until then nothing is written, and the
+   saved copy stays as it is, also when the tab is closed instead. */
+function askWhichVersion(savedIsEmpty) {
+    const modal = document.getElementById('version-modal');
+    document.getElementById('version-text').textContent = savedIsEmpty
+        ? 'The other TracePoint tab was closed or reloaded. Its saved copy is empty now, but this tab still shows work. Keeping this tab\'s work saves it again.'
+        : 'The other TracePoint tab was closed or reloaded. It saved changes of its own, and this tab has changes too. Only one version can be kept. To have both, export this tab\'s work first.';
+    document.getElementById('btn-version-saved').textContent = savedIsEmpty ? 'Discard it' : 'Load the saved one';
+    modal.style.display = 'flex';
+    const mine = document.getElementById('btn-version-mine');
+    mine.focus();
+    return new Promise(resolve => {
+        const answer = (which) => { modal.style.display = 'none'; resolve(which); };
+        mine.onclick = () => answer('mine');
+        document.getElementById('btn-version-saved').onclick = () => answer('saved');
+        document.getElementById('btn-version-export').onclick = () => exportAllSessions();
+    });
+}
+{   // Shortcuts and pasting stay out of the page behind the question
+    const modal = document.getElementById('version-modal');
+    ['keydown', 'paste'].forEach(type => window.addEventListener(type, (e) => {
+        if (modal.style.display === 'none') return;
+        e.stopPropagation();
+        if (type === 'paste') { e.preventDefault(); return; }
+        if (e.key !== 'Tab') return;
+        e.preventDefault();   // Tab goes round the three buttons
+        const buttons = [...modal.querySelectorAll('button')];
+        const at = buttons.indexOf(document.activeElement);
+        buttons[(at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus();
+    }, true));
+    window.addEventListener('drop', (e) => {
+        if (modal.style.display !== 'none') { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+}
+
+/* A connection the browser closes later (site data cleared, storage trouble) is opened again on the next
+   use. A first open that fails is not tried again: the restore never saw what is saved, so a later
+   write could replace it. */
+let autosaveDbWorked = false;
 
 function openAutosaveDb() {
     if (!autosaveDb) autosaveDb = new Promise((resolve, reject) => {
         const req = indexedDB.open('tracepoint', 1);
         req.onupgradeneeded = () => req.result.createObjectStore(AUTOSAVE_STORE);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror   = () => reject(req.error);
+        req.onsuccess = () => {
+            const db = req.result;
+            db.onclose = () => { autosaveDb = null; };
+            db.onversionchange = () => { db.close(); autosaveDb = null; };
+            autosaveDbWorked = true;
+            resolve(db);
+        };
+        req.onerror = () => {
+            if (autosaveDbWorked) autosaveDb = null;
+            reject(req.error);
+        };
     });
     return autosaveDb;
 }
 
 /* One transaction on the store; resolves with the result of the request fn returns (if any) */
 function autosaveTx(mode, fn) {
-    return openAutosaveDb().then(db => new Promise((resolve, reject) => {
-        const tx  = db.transaction(AUTOSAVE_STORE, mode);
+    const open = () => openAutosaveDb().then(db => db.transaction(AUTOSAVE_STORE, mode));
+    return open().catch(err => {
+        if (err?.name !== 'InvalidStateError') throw err;
+        autosaveDb = null;   // the connection was closed without a word
+        return open();
+    }).then(tx => new Promise((resolve, reject) => {
         const req = fn(tx.objectStore(AUTOSAVE_STORE));
         tx.oncomplete = () => resolve(req?.result);
         tx.onerror = tx.onabort = () => reject(tx.error);
@@ -3913,21 +4139,35 @@ function autosaveWrite() {
                            sessions: sessions.map(s => ({ ...sessionToData(s), id: s.id })) })
         : null;
     const keep = new Set(sessions.map(s => 'img:' + s.id));
+    let have = new Set(), freed = false;
     autosaveTx('readwrite', store => {
         if (json) store.put(json, 'session'); else store.delete('session');
         store.getAllKeys().onsuccess = (e) => {
-            const have = new Set(e.target.result);
+            have = new Set(e.target.result);
             // images of removed sessions go too
-            have.forEach(k => { if (k !== 'session' && !keep.has(k)) store.delete(k); });
-            // and a photo missing from the store (deleted from another tab) is put back
-            sessions.forEach(s => { if (s.imageFile && !have.has('img:' + s.id)) store.put(s.imageFile, 'img:' + s.id); });
+            have.forEach(k => { if (k !== 'session' && !keep.has(k)) { store.delete(k); freed = true; } });
         };
+    }).then(() => {
+        autosaveWarned = false;   // it works (again): a later failure is worth a new message
+        if (freed) sessions.forEach(s => { s.photoSaveFailed = false; });   // there is room again: try once more
+        // A photo missing from the store (deleted from another tab) is put back. In a write of its own:
+        // a photo the browser cannot store would take the lines and points down with it
+        sessions.forEach(s => { if (!have.has('img:' + s.id) && !s.photoSaveFailed) autosavePutImage(s); });
     }).catch(autosaveFailed);
 }
 
+/* One photo. A failed one is not tried again with every edit, only once there may be room for it
+   (an image was removed, autosave was switched on again, another tab closed). */
 function autosavePutImage(s) {
     if (!autosaveOn || !autosaveOwner || autosavePaused || !s.imageFile) return;
-    autosaveTx('readwrite', store => { store.put(s.imageFile, 'img:' + s.id); }).catch(autosaveFailed);
+    const file = s.imageFile;
+    autosaveTx('readwrite', store => { store.put(file, 'img:' + s.id); })
+        .then(() => { if (s.imageFile === file) s.photoSaveFailed = false; })
+        .catch(() => {
+            if (s.imageFile !== file || s.photoSaveFailed) return;
+            s.photoSaveFailed = true;
+            showToast(`The photo of "${s.name}" could not be autosaved: browser storage may be full. Lines and points are saved separately. Keep the photo file.`);
+        });
 }
 
 /* Resolves with whether the saved copy is really gone; then there is nothing left to protect either */
@@ -3942,13 +4182,23 @@ function autosaveClearStore() {
 const CLEAR_FAILED_NOTE = "the saved copy could not be deleted. Clear this site's data in the browser settings.";
 const PAUSED_NOTE = 'Your saved work could not be read. Autosave is paused so it is not overwritten. Export any new work (Ctrl+S), then reload to try again.';
 
+/* Saved work that cannot be read or restored is kept, never deleted: nothing is written over it */
+function pauseAutosave() {
+    autosavePaused = true;
+    clearTimeout(autosaveTimer);
+    autosaveTimer = null;
+    renderSessionMenu();
+    showToast(PAUSED_NOTE);
+}
+
 /* Back to one empty session. The map keeps its view unless resetMap is set. */
 function resetWorkspace(resetMap) {
     sessions.forEach(s => {
         removeSessionMarkers(s);
         if (s.currentObjectURL) URL.revokeObjectURL(s.currentObjectURL);
     });
-    sessions = [createSession('Image 1')];
+    sessions = [];   // the new image gets the first colour again
+    sessions.push(createSession('Image 1'));
     activeSessionIndex = sessions.length;   // out of range → switchToSession skips its save step
     switchToSession(0);
     rebuildWorkSource();
@@ -3965,49 +4215,58 @@ async function autosaveRestore() {
     try { json = await autosaveTx('readonly', store => store.get('session')); }
     catch (err) {
         // The saved work is there but cannot be read: the next write would replace it with the empty start state
-        autosavePaused = true;
-        autosaveReady  = true;
-        showToast(PAUSED_NOTE);
+        pauseAutosave();
+        autosaveReady = true;
         return;
     }
     if (json != null) {
-        try {
-            const data = JSON.parse(json);
-            if (!Array.isArray(data.sessions) || data.sessions.length === 0) throw new Error('no sessions');
-            const hashView = START_VIEW;   // the address as it was opened, not as the map has rewritten it since
-            const saved    = data.sessions.filter(sd => sd && typeof sd === 'object');   // same filter as applySessionData
-            const restored = applySessionData(saved, true);
-            restored.forEach((s, i) => {
-                const id = saved[i].id;
-                if (typeof id === 'string' && id) s.id = id;
-            });
-            let unreadable = 0;
-            for (const s of restored) {
-                // A photo that cannot be read costs only itself: its session asks for the photo again, and
-                // its saved copy stays for the next start (autosaveWrite keeps the images of all sessions)
-                try {
-                    const file = await autosaveTx('readonly', store => store.get('img:' + s.id));
-                    if (file instanceof Blob) loadImage(file, s, true);
-                } catch (err) { unreadable++; }
-            }
-            switchToSession(Number.isInteger(data.active) && sessions[data.active] ? data.active : 0);
-            if (hashView) applyMapView(hashView);
-            if (unreadable) showToast(`${unreadable} saved photo${unreadable > 1 ? 's' : ''} could not be read. Lines and points are back: add the photo again, or reload to retry.`);
-        } catch (err) {
-            if (autosaveOwner) await autosaveClearStore();
-            resetWorkspace(false);
-            showToast('Saved session could not be restored. Starting fresh.');
-        }
+        let data = null;
+        try { data = JSON.parse(json); } catch (err) { /* restoreSaved pauses autosave */ }
+        // the address as it was opened, not as the map has rewritten it since
+        if (await restoreSaved(data) && START_VIEW) applyMapView(START_VIEW);
     }
     autosaveReady = true;
 }
 
+/* The content of the store back into the workspace. If that fails, for whatever reason, the saved copy
+   is kept and autosave pauses: deleting it would turn an error in here into lost work.
+   Resolves with whether it worked. */
+async function restoreSaved(data) {
+    try {
+        if (!Array.isArray(data?.sessions) || data.sessions.length === 0) throw new Error('no sessions');
+        const saved    = data.sessions.filter(sd => sd && typeof sd === 'object');   // same filter as applySessionData
+        const restored = applySessionData(saved, true);
+        restored.forEach((s, i) => {
+            const id = saved[i].id;
+            if (typeof id === 'string' && id) s.id = id;
+        });
+        autosaveBase = { live: workPrint(restored.map(s => ({ ...sessionToData(s), id: s.id }))), saved: workPrint(data.sessions) };
+        let unreadable = 0;
+        for (const s of restored) {
+            // A photo that cannot be read costs only itself: its session asks for the photo again, and
+            // its saved copy stays for the next start (autosaveWrite keeps the images of all sessions)
+            try {
+                const file = await autosaveTx('readonly', store => store.get('img:' + s.id));
+                if (file instanceof Blob) loadImage(file, s, true);
+            } catch (err) { unreadable++; }
+        }
+        switchToSession(Number.isInteger(data.active) && sessions[data.active] ? data.active : 0);
+        if (unreadable) showToast(`${unreadable} saved photo${unreadable > 1 ? 's' : ''} could not be read. Lines and points are back: add the photo again, or reload to retry.`);
+        return true;
+    } catch (err) {
+        console.error('TracePoint: the saved work could not be restored.', err);
+        pauseAutosave();       // before the reset, which would schedule a write
+        resetWorkspace(false);
+        return false;
+    }
+}
+
 function setAutosave(on) {
     autosaveOn = on;
-    localStorage.setItem(AUTOSAVE_KEY, on ? '1' : '0');
+    prefSet(AUTOSAVE_KEY, on ? '1' : '0');
     if (on) {
         autosaveWarned = false;
-        sessions.forEach(autosavePutImage);
+        sessions.forEach(s => { s.photoSaveFailed = false; autosavePutImage(s); });
         autosaveWrite();
         if (autosavePaused) showToast(PAUSED_NOTE);
         else showToast(autosaveOwner ? 'Autosave on. Work is kept in this browser.'
@@ -4034,7 +4293,11 @@ window.addEventListener('storage', (e) => {
         // Paused here: the saved work was given up in the other tab. Deleting it here too ends the pause.
         if (autosavePaused) autosaveClearStore().then(() => { if (autosaveOn) autosaveWrite(); });
     }
-    else if (autosaveOwner && autosaveReady) { autosaveWarned = false; sessions.forEach(autosavePutImage); autosaveWrite(); }
+    else if (autosaveOwner && autosaveReady) {
+        autosaveWarned = false;
+        sessions.forEach(s => { s.photoSaveFailed = false; autosavePutImage(s); });
+        autosaveWrite();
+    }
     renderSessionMenu();
 });
 
@@ -4057,7 +4320,8 @@ function startFresh() {
         hideCtxMenu();
         hideHelp();
         resetWorkspace(true);   // one empty image, the map at the whole world
-        history.replaceState(null, '', location.pathname + location.search);   // no view in the address
+        clearTimeout(viewHashTimer);
+        setAddress(location.pathname + location.search);   // no view in the address
         startIdleSpin(true);
         if (!cleared) showToast('The workspace is empty, but ' + CLEAR_FAILED_NOTE);
         else showToast(autosaveOwner ? 'Fresh start.' : 'Fresh start. The saved copy belongs to the other open TracePoint tab.', 'success');
@@ -4145,10 +4409,11 @@ window.addEventListener('mouseup', () => {
     panPress = null;
     const wasLineDrag = state.isDragging, press = state.press;
     state.isDragging = false;
+    state.dragLine = null;
     state.press = null;
     if (state.pointDrag) { state.pointDrag = null; updateUI(); }
     else if (wasLineDrag) updateUI();   // one undo step, and the guide moves on from "drag the line"
-    else if (press && press.wasActive) addPhotoPoint(press.lineIndex, press.imgY);   // a click on the active line
+    else if (press && press.wasActive && sess().lines[press.lineIndex] === press.line) addPhotoPoint(press.lineIndex, press.imgY);   // a click on the active line
 });
 window.addEventListener('mousemove', (e) => {
     if (isPanning && e.buttons === 0) { isPanning = false; container.style.cursor = ''; }   // released outside the window
@@ -4164,12 +4429,13 @@ window.addEventListener('mousemove', (e) => {
     }
     // A press on a line becomes a drag once the mouse has travelled a little; until then it may still be a click
     if (state.press && Math.hypot(e.clientX - state.press.x, e.clientY - state.press.y) > CLICK_SLOP) {
-        const line = sess().lines[state.press.lineIndex];
+        const line = state.press.line;
         state.press = null;
-        if (line) { state.isDragging = true; line.pristine = false; }
+        if (sess().lines.includes(line)) { state.isDragging = true; state.dragLine = line; line.pristine = false; }
     }
-    if (state.isDragging && state.activeLineIndex !== -1) {
-        sess().lines[state.activeLineIndex].x = Math.max(0, Math.min(canvas.width, clientToImage(e).x));   // stays on the image
+    // Always the line that was grabbed, also when a key selects another one meanwhile
+    if (state.isDragging && state.activeLineIndex !== -1 && sess().lines.includes(state.dragLine)) {
+        state.dragLine.x = Math.max(0, Math.min(canvas.width, clientToImage(e).x));   // stays on the image
         render();
     }
 });
@@ -4385,7 +4651,7 @@ canvas.addEventListener('mousedown', (e) => {
     const active = sess().lines[state.activeLineIndex];
     if (active && Math.abs(active.x - mx) < THRESH) hit = state.activeLineIndex;
     if (hit !== -1) {
-        state.press = { lineIndex: hit, wasActive: hit === state.activeLineIndex, x: e.clientX, y: e.clientY, imgY: my };
+        state.press = { line: sess().lines[hit], lineIndex: hit, wasActive: hit === state.activeLineIndex, x: e.clientX, y: e.clientY, imgY: my };
         selectLine(hit);
     } else {
         // Next to the lines: nothing is selected, and a point waiting for its map click stops waiting
@@ -4627,18 +4893,8 @@ map.on('load', () => {
 });
 
 function rayFeature(line, colour) {
-    const placed = line.points.filter(p => p.geo);
-    if (placed.length < 2) return null;
-    const p1 = placed[0].geo;
-    const p2 = placed[1].geo;
-    const bearing = bearingDeg(p1, p2);
-    const RAY_KM  = 50;
-    const fwd     = destinationPoint(p1, bearing,       RAY_KM);
-    const bwd     = destinationPoint(p1, bearing + 180, RAY_KM);
-    return {
-        type: 'Feature', properties: { kind: 'ray', colour },
-        geometry: { type: 'LineString', coordinates: [[bwd.lng, bwd.lat], [p1.lng, p1.lat], [p2.lng, p2.lat], [fwd.lng, fwd.lat]] }
-    };
+    const coordinates = rayCoords(line);
+    return coordinates && { type: 'Feature', properties: { kind: 'ray', colour }, geometry: { type: 'LineString', coordinates } };
 }
 
 function rebuildWorkSource() {
@@ -4660,7 +4916,7 @@ function rebuildWorkSource() {
 
 function removeSessionMarkers(s) {
     const mo = s.mapObjects;
-    mo.geoMarkers.forEach(list => (list || []).forEach(m => m.remove()));
+    mo.geoMarkers.forEach(list => { dropMarkerDrag(list || []); (list || []).forEach(m => m.remove()); });
     mo.geoMarkers = [];
     if (mo.intersectionMarker) { mo.intersectionMarker.remove(); mo.intersectionMarker = null; }
     if (s.exifGpsMarker)       { s.exifGpsMarker.remove();       s.exifGpsMarker = null; }
@@ -4669,6 +4925,7 @@ function removeSessionMarkers(s) {
 function clearMapObjectsForLine(lIdx) {
     const mo = sess().mapObjects;
     if (mo.geoMarkers[lIdx]) {
+        dropMarkerDrag(mo.geoMarkers[lIdx]);
         mo.geoMarkers[lIdx].forEach(m => m.remove());
         mo.geoMarkers[lIdx] = [];
     }
@@ -4779,6 +5036,11 @@ function attachMarkerDrag(marker, pt) {
     });
 }
 
+/* A marker that is removed while it is dragged never reports the end of the drag */
+function dropMarkerDrag(markers) {
+    if (markerDrag && markers.includes(markerDrag.marker)) markerDrag = null;
+}
+
 function cancelMarkerDrag() {
     if (!markerDrag) return false;
     markerDrag.cancelled = true;
@@ -4806,8 +5068,8 @@ function recomputeIntersection() {
     if (mo.intersectionMarker) {
         mo.intersectionMarker.remove();
         mo.intersectionMarker = null;
-        mo.intersectionLatLng = null;
     }
+    mo.intersectionLatLng = null;
     mo.ellipseRing = null;
 
     const rays = [];
@@ -4818,61 +5080,27 @@ function recomputeIntersection() {
         rays.push({ p1: placed[0].geo, p2: placed[1].geo });
     });
 
-    if (rays.length < 2) { rebuildWorkSource(); return; }
+    const found = estimatePosition(rays);
+    if (!found) { rebuildWorkSource(); return; }
+    const { lat, lng } = found;
 
-    const hits = [];
-    for (let i = 0; i < rays.length; i++) {
-        for (let j = i + 1; j < rays.length; j++) {
-            const pt = intersectLines(rays[i].p1, rays[i].p2, rays[j].p1, rays[j].p2);
-            if (pt) hits.push(pt);
-        }
-    }
-    if (hits.length === 0) { rebuildWorkSource(); return; }
+    mo.intersectionLatLng = { lat, lng };
 
-    const avgLat = hits.reduce((acc, p) => acc + p.lat, 0) / hits.length;
-    const avgLng = hits.reduce((acc, p) => acc + p.lng, 0) / hits.length;
-
-    mo.intersectionLatLng = { lat: avgLat, lng: avgLng };
-
-    const shownLng = new maplibregl.LngLat(avgLng, avgLat).wrap().lng;   // only the text: the rays need it unwrapped
+    const shownLng = new maplibregl.LngLat(lng, lat).wrap().lng;   // only the text: the rays need it unwrapped
     mo.intersectionMarker = new maplibregl.Marker({ element: el('div', 'intersection-marker') })
-        .setLngLat([avgLng, avgLat])
-        .setPopup(coordPopup('Estimated Position', `${avgLat.toFixed(6)}, ${shownLng.toFixed(6)}`, 'tp-popup', 14))
+        .setLngLat([lng, lat])
+        .setPopup(coordPopup('Estimated Position', `${lat.toFixed(6)}, ${shownLng.toFixed(6)}`, 'tp-popup', 14))
         .addTo(map);
 
     if (popupOpen) mo.intersectionMarker.togglePopup();
 
-    if (hits.length >= 3) {
-        const center = { lat: avgLat, lng: avgLng };
-        const n = hits.length;
-        const diffs = hits.map(p => ({ dx: p.lng - center.lng, dy: p.lat - center.lat }));
-        const Cxx = diffs.reduce((acc, d) => acc + d.dx * d.dx, 0) / n;
-        const Cyy = diffs.reduce((acc, d) => acc + d.dy * d.dy, 0) / n;
-        const Cxy = diffs.reduce((acc, d) => acc + d.dx * d.dy, 0) / n;
-        const trace = Cxx + Cyy;
-        const disc  = Math.sqrt(Math.max(0, (trace / 2) ** 2 - (Cxx * Cyy - Cxy * Cxy)));
-        const l1 = trace / 2 + disc;
-        const l2 = trace / 2 - disc;
-        // Direction of the major axis; also right when the spread is exactly along x or y (Cxy = 0)
-        const angle = 0.5 * Math.atan2(2 * Cxy, Cxx - Cyy);
-        const a = Math.sqrt(Math.max(0, l1)) * 2;
-        const b = Math.sqrt(Math.max(0, l2)) * 2;
-        const steps = 64;
-        const ring = [];
-        for (let i = 0; i <= steps; i++) {   // closed ring: last point repeats the first
-            const t  = (2 * Math.PI * i) / steps;
-            const rx = a * Math.cos(t) * Math.cos(angle) - b * Math.sin(t) * Math.sin(angle);
-            const ry = a * Math.cos(t) * Math.sin(angle) + b * Math.sin(t) * Math.cos(angle);
-            ring.push([center.lng + rx, center.lat + ry]);
-        }
-        mo.ellipseRing = ring;
-    }
+    mo.ellipseRing = found.ellipse;
     rebuildWorkSource();
 
     if (!s.hasAutoZoomed) {
         const allPointsMapped = s.lines.every(l => l.points.length >= 2 && l.points.every(p => p.geo));
         if (allPointsMapped) {
-            jumpTo({ lat: avgLat, lng: avgLng }, Math.max(map.getZoom(), 12));
+            jumpTo({ lat, lng }, Math.max(map.getZoom(), 12));
             s.hasAutoZoomed = true;
         }
     }
@@ -4900,25 +5128,114 @@ function destinationPoint(origin, bearingDegrees, distKm) {
     return { lat: lat2 * RAD, lng: lng2 * RAD };
 }
 
-/* Infinite-line intersection (treating lat/lng as flat 2-D – fine for <10 km) */
-function intersectLines(p1, p2, p3, p4) {
-    if (!p1 || !p2 || !p3 || !p4) return null;
-    const x1 = p1.lng, y1 = p1.lat;
-    const x2 = p2.lng, y2 = p2.lat;
-    const x3 = p3.lng, y3 = p3.lat;
-    const x4 = p4.lng, y4 = p4.lat;
+/* A position as a unit vector from the Earth's centre, and back */
+function toVec(p) {
+    const lat = p.lat * DEG, lng = p.lng * DEG;
+    return [Math.cos(lat) * Math.cos(lng), Math.cos(lat) * Math.sin(lng), Math.sin(lat)];
+}
+function fromVec(v) {
+    return { lat: Math.atan2(v[2], Math.hypot(v[0], v[1])) * RAD, lng: Math.atan2(v[1], v[0]) * RAD };
+}
+const vecDot   = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vecCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const vecUnit  = (a) => { const l = Math.hypot(...a); return a.map(c => c / l); };
 
-    const denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
-    // Parallel: denom is |a|·|b|·sin(angle), so the test is relative to the lengths. A fixed limit
-    // took two lines whose points lie a metre apart for parallel, whatever their angle.
-    const lengths = Math.hypot(x1 - x2, y1 - y2) * Math.hypot(x3 - x4, y3 - y4);
-    if (lengths === 0 || Math.abs(denom) < 1e-9 * lengths) return null;
+/* The same longitude, on the copy of the world that `ref` is on (190 instead of -170 next to 179) */
+const nearLng = (lng, ref) => lng + 360 * Math.round((ref - lng) / 360);
 
-    const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
-    return {
-        lat: y1 + t * (y2 - y1),
-        lng: x1 + t * (x2 - x1)
+const MIN_CROSSING_DEG = 0.5;    // lines that all cross at less than this are parallel as far as clicks can tell
+const MAX_SIGHT_KM     = 1000;   // farther from every map point than anything on the ground can be seen
+
+/* The estimated position: the spot with the smallest sum of squared distances to all lines (least squares).
+   Every line runs along the great circle through its two map points, the way it is drawn, so this holds
+   at any distance. A great circle is the plane through the Earth's centre with normal n; the distance of
+   a spot x to it is R · asin(n · x). Two nearly parallel lines among others need no special care: they say
+   little about where along them the camera stood, and least squares gives them little say in that. The
+   mean of all crossings, used before, was dragged off by their far-away crossing.
+   Returns { lat, lng, ellipse: closed ring of [lng, lat] or null }, or null without a usable crossing. */
+function estimatePosition(rays) {
+    const normals = [], points = [];
+    rays.forEach(({ p1, p2 }) => {
+        const a = toVec(p1), b = toVec(p2), n = vecCross(a, b);
+        if (Math.hypot(...n) < 1e-12) return;   // both points on one spot: no direction
+        normals.push(vecUnit(n));
+        points.push(a, b);
+    });
+
+    // Start from the crossing with the widest angle: the length of the cross product is its sine
+    let x = null, best = Math.sin(MIN_CROSSING_DEG * DEG);
+    for (let i = 0; i < normals.length; i++) {
+        for (let j = i + 1; j < normals.length; j++) {
+            const c = vecCross(normals[i], normals[j]), sine = Math.hypot(...c);
+            if (sine >= best) { best = sine; x = vecUnit(c); }
+        }
+    }
+    if (!x) return null;
+    // Two great circles cross twice, on opposite sides of the Earth: take the side of the map points
+    const middle = points.reduce((sum, p) => sum.map((c, k) => c + p[k]), [0, 0, 0]);
+    if (vecDot(x, middle) < 0) x = x.map(c => -c);
+
+    // Least squares on the plane that touches the Earth at x (u east, v north), moved along until it settles
+    let see, sen, snn, sumSq;
+    const measureAt = () => {
+        const lng = Math.atan2(x[1], x[0]);
+        const u = [-Math.sin(lng), Math.cos(lng), 0], v = vecCross(x, u);
+        let be = 0, bn = 0;
+        see = sen = snn = sumSq = 0;
+        normals.forEach(n => {
+            const e = vecDot(n, u), m = vecDot(n, v), r = vecDot(n, x);
+            see += e * e; sen += e * m; snn += m * m;
+            be += e * r; bn += m * r; sumSq += r * r;
+        });
+        return { u, v, be, bn };
     };
+    for (let i = 0; i < 5; i++) {
+        const { u, v, be, bn } = measureAt();
+        const det = see * snn - sen * sen;
+        const de = (sen * bn - snn * be) / det, dn = (sen * be - see * bn) / det;
+        x = vecUnit(x.map((c, k) => c + de * u[k] + dn * v[k]));
+        if (Math.hypot(de, dn) < 1e-13) break;
+    }
+    measureAt();
+
+    const pos = fromVec(x);
+    if (!finite(pos.lat) || !finite(pos.lng)) return null;
+    pos.lng = nearLng(pos.lng, rays[0].p1.lng);
+    if (Math.min(...points.map(p => distanceMetres(pos, fromVec(p)))) > MAX_SIGHT_KM * 1000) return null;
+    return { ...pos, ellipse: normals.length >= 3 ? errorEllipse(pos, normals.length, see, sen, snn, sumSq) : null };
+}
+
+/* The area that holds the true position with a probability of ELLIPSE_CONFIDENCE, as long as the lines
+   are off by chance (clicks, small alignment errors) and about equally. From three lines on: two always
+   meet in one spot and tell nothing about their error. How far the lines miss the position sets its
+   size, the angles between them its shape: it stretches along the direction they say least about.
+   Few lines say little about their own error, so the scale depends on how many there are (the
+   F distribution with 2 and `spare` degrees of freedom, which has this closed form): 4.9 standard
+   deviations for three lines, 2.8 for four, 2.4 for five. A fixed 2 would hold it only 55 to 72 % of
+   the time. */
+const ELLIPSE_CONFIDENCE = 0.8;
+
+function errorEllipse(pos, count, see, sen, snn, sumSq) {
+    const det = see * snn - sen * sen;
+    const spare = count - 2;
+    const variance = R * R * sumSq / spare;   // km²
+    const scale = Math.sqrt(spare * ((1 - ELLIPSE_CONFIDENCE) ** (-2 / spare) - 1));
+    const cxx = variance * snn / det, cyy = variance * see / det, cxy = -variance * sen / det;
+    const half = (cxx + cyy) / 2;
+    const disc = Math.hypot((cxx - cyy) / 2, cxy);
+    const a = scale * Math.sqrt(Math.max(0, half + disc));
+    const b = scale * Math.sqrt(Math.max(0, half - disc));
+    const angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);   // of the major axis, from east
+    const steps = 64, ring = [];
+    for (let i = 0; i < steps; i++) {
+        const t = 2 * Math.PI * i / steps;
+        const e = a * Math.cos(t) * Math.cos(angle) - b * Math.sin(t) * Math.sin(angle);
+        const n = a * Math.cos(t) * Math.sin(angle) + b * Math.sin(t) * Math.cos(angle);
+        const p = destinationPoint(pos, Math.atan2(e, n) * RAD, Math.hypot(e, n));
+        ring.push([p.lng, p.lat]);
+    }
+    ring.push([...ring[0]]);   // closed: the last point repeats the first
+    return ring;
 }
 
 /* ============================================================
@@ -5106,7 +5423,7 @@ map.on('movestart', (e) => {
 /* Switching keeps the view where the user put it; only the untouched world view is framed anew */
 function setProjection(type) {
     projection = type === 'mercator' ? 'mercator' : 'globe';
-    localStorage.setItem(PROJECTION_KEY, projection);
+    prefSet(PROJECTION_KEY, projection);
     if (projection !== 'globe') stopSpin();
     syncProjectionSwitch();
     const apply = () => {
@@ -5238,11 +5555,16 @@ function makeSplitter(handle, box, { axis = 'x', cssVar, key, min = 320, start =
         const lo = Math.min(50, min / size() * 100);   // a window too small for both minimums splits in half
         return Math.max(lo, Math.min(100 - lo, p));
     };
+    // pct is the share that was picked. A small window may show less of it and gives it back when it grows
+    function show() {
+        const shown = clamp(pct);
+        box.style.setProperty(cssVar, `${shown.toFixed(2)}%`);
+        handle.setAttribute('aria-valuenow', Math.round(shown));
+    }
     function set(p, save) {
         pct = clamp(p);
-        box.style.setProperty(cssVar, `${pct.toFixed(2)}%`);
-        handle.setAttribute('aria-valuenow', Math.round(pct));
-        if (save) localStorage.setItem(key, pct.toFixed(2));
+        show();
+        if (save) prefSet(key, pct.toFixed(2));
     }
 
     handle.addEventListener('pointerdown', (e) => {
@@ -5273,12 +5595,13 @@ function makeSplitter(handle, box, { axis = 'x', cssVar, key, min = 320, start =
         const back = axis === 'x' ? 'ArrowLeft' : 'ArrowUp', fwd = axis === 'x' ? 'ArrowRight' : 'ArrowDown';
         if (e.key !== back && e.key !== fwd) return;
         e.preventDefault();
-        set(pct + (e.key === fwd ? 1 : -1) * (e.shiftKey ? 10 : 1), true);
+        set(clamp(pct) + (e.key === fwd ? 1 : -1) * (e.shiftKey ? 10 : 1), true);
     });
-    window.addEventListener('resize', () => set(pct, false));   // the pixel minimums follow the window
+    window.addEventListener('resize', show);   // the pixel minimums follow the window
 
-    const saved = parseFloat(localStorage.getItem(key));
-    set(Number.isFinite(saved) ? saved : start, false);
+    const saved = parseFloat(prefGet(key));
+    if (Number.isFinite(saved)) pct = Math.max(0, Math.min(100, saved));
+    show();
     return { set, get: () => pct };
 }
 
@@ -5335,9 +5658,9 @@ const streetUi = {
 
 const street = {
     open:   false,
-    source: localStorage.getItem(STREET_SOURCE_KEY) === 'mapillary' ? 'mapillary' : 'panoramax',
-    token:  localStorage.getItem(STREET_TOKEN_KEY) || '',
-    cover:  localStorage.getItem('tp-street-cover') !== '0',   // coverage overlay on the map, on unless switched off
+    source: prefGet(STREET_SOURCE_KEY) === 'mapillary' ? 'mapillary' : 'panoramax',
+    token:  prefGet(STREET_TOKEN_KEY) || '',
+    cover:  prefGet('tp-street-cover') !== '0',   // coverage overlay on the map, on unless switched off
     target: null,     // { lat, lng } last looked up
     item:   null,     // the image on screen
     hd:     false,
@@ -5625,7 +5948,8 @@ function streetFail(err) {
 /* Find and show the image nearest to p */
 async function streetLookAt(p) {
     const src = STREET_SOURCES[street.source];
-    street.target = { lat: p.lat, lng: p.lng };
+    const { lat, lng } = new maplibregl.LngLat(p.lng, p.lat).wrap();   // the flat map repeats: 200° there is -160°
+    street.target = { lat, lng };
     const req = ++street.req;
     if (src.needsToken && !street.token) {
         street.item = null;
@@ -5765,9 +6089,15 @@ function streetCoverageAt(point) {
     return hits.find(f => f.layer.id === 'street-cover-pics') || hits[0] || null;
 }
 
+/* The mouse reports several times per frame; one look at the coverage per frame is enough */
+let coverHoverPoint = null, coverHoverFrame = null;
 map.on('mousemove', (e) => {
     if (!street.open) return;
-    map.getContainer().classList.toggle('street-cover-hover', !!streetCoverageAt(e.point));
+    coverHoverPoint = e.point;
+    if (coverHoverFrame === null) coverHoverFrame = requestAnimationFrame(() => {
+        coverHoverFrame = null;
+        map.getContainer().classList.toggle('street-cover-hover', street.open && !!streetCoverageAt(coverHoverPoint));
+    });
 });
 
 map.on('click', async (e) => {
@@ -5827,7 +6157,7 @@ streetUi.close.addEventListener('click', () => setStreetOpen(false));
 streetUi.here.addEventListener('click', () => streetLookAt(map.getCenter()));
 streetUi.cover.addEventListener('click', () => {
     street.cover = !street.cover;
-    localStorage.setItem('tp-street-cover', street.cover ? '1' : '0');
+    prefSet('tp-street-cover', street.cover ? '1' : '0');
     streetButtons();
     streetCoverage();
     if (street.open && !street.item) streetPrompt();
@@ -5837,7 +6167,7 @@ streetUi.hd.addEventListener('click', () => {
 });
 streetUi.source.addEventListener('change', () => {
     street.source = streetUi.source.value === 'mapillary' ? 'mapillary' : 'panoramax';
-    localStorage.setItem(STREET_SOURCE_KEY, street.source);
+    prefSet(STREET_SOURCE_KEY, street.source);
     streetButtons();
     streetCoverage();
     if (street.target) streetLookAt(street.target);
@@ -5845,8 +6175,8 @@ streetUi.source.addEventListener('change', () => {
 });
 streetUi.token.addEventListener('change', () => {
     street.token = streetUi.token.value.trim();
-    if (street.token) localStorage.setItem(STREET_TOKEN_KEY, street.token);
-    else localStorage.removeItem(STREET_TOKEN_KEY);
+    if (street.token) prefSet(STREET_TOKEN_KEY, street.token);
+    else prefRemove(STREET_TOKEN_KEY);
     if (street.open && street.source === 'mapillary' && street.target) streetLookAt(street.target);
 });
 
@@ -5938,7 +6268,8 @@ updateAdjustUI();      // tools greyed out until a photo is loaded
 showKeyLayout();       // help card keys, guide and tooltips of the saved key layout
 /* Nothing restored and the address points at no spot: the world, framed for the projection, and the
    globe starts to spin */
-autosaveRestore().then(() => {
+autosaveRestored = autosaveRestore();
+autosaveRestored.then(() => {
     if (!startedWithView && !sessionsHaveWork()) goHome();
     startIdleSpin();
 });
