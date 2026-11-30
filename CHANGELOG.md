@@ -5,6 +5,7 @@
 - An ⓘ next to **Add custom layer…** in the basemap list, and **Help and example URLs** in its popup, open the docs on custom layers with tile URLs to try. The popup has a shorter note and text that is easier to read
 - Fixed: a long description or keyword list pushed the image metadata card out of the window. Long text now wraps and scrolls in its row, and the card stays inside the photo panel, also a narrow one
 - The image metadata card shows the time with seconds, and **Edited** when the file's metadata gives a change date other than the time the photo was taken. If that date names its time zone, the time is shown as recorded, with the zone
+- A small dot on the `</>` button tells that the photo has metadata worth a look: yellow with a GPS position, grey without. Size and orientation alone do not count
 
 ## v2.13.0
 

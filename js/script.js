@@ -2880,6 +2880,76 @@ function cardinalDir(deg) {
     return dirs[Math.round(deg / 45) % 8];
 }
 
+/* The rows of the metadata card as [name, value]; the dot on its button goes by them too (exifMark) */
+function exifRows(e) {
+    const pos = exifLatLng(e);
+    const lat = pos ? pos.lat : null;
+    const lng = pos ? pos.lng : null;
+    const alt = dmsToDecimal(e.GPSAltitude);
+    const dir = finite(e.GPSImgDirection) ? e.GPSImgDirection : null;
+    const trk = finite(e.GPSTrack)        ? e.GPSTrack        : null;
+    const fNumber  = finite(e.FNumber) ? e.FNumber : apexToFNumber(e.ApertureValue);
+    const exposure = finite(e.ExposureTime) ? e.ExposureTime : apexToSeconds(e.ShutterSpeedValue);
+
+    const cameraStr = [e.Make, e.Model].filter(Boolean).join(' ') || null;
+    const lensStr   = e.LensModel && e.LensModel !== e.Model ? e.LensModel : null;
+    const imgW      = pick(e, 'ImageWidth',  'ExifImageWidth',  'PixelXDimension');
+    const imgH      = pick(e, 'ImageHeight', 'ExifImageHeight', 'PixelYDimension');
+    const date      = pick(e, 'DateTimeOriginal', 'DateTimeDigitized', 'DateTime');
+    const software  = pick(e, 'Software', 'CreatorTool');
+    const creator   = pick(e, 'Creator', 'Byline', 'Artist');
+    const desc      = pick(e, 'Description', 'Caption', 'Caption-Abstract', 'ImageDescription');
+    const kwRaw     = pick(e, 'Keywords', 'Subject');
+    const keywords  = kwRaw ? (Array.isArray(kwRaw) ? kwRaw.join(', ') : String(kwRaw)) : null;
+    const copyright = pick(e, 'Copyright', 'Rights');
+
+    return [
+        // — Camera —
+        ['Camera',        cameraStr],
+        ['Lens',          lensStr],
+        ['Software',      software],
+        // — Exposure —
+        ['Date',          formatExifDate(date)],
+        ['Edited',        formatEditedDate(pick(e, 'ModifyDate'), date)],
+        ['Focal length',  pick(e, 'FocalLength')         != null ? `${e.FocalLength} mm` : null],
+        ['35mm equiv',    pick(e, 'FocalLengthIn35mmFilm')!= null ? `${e.FocalLengthIn35mmFilm} mm` : null],
+        ['Aperture',      fNumber != null ? `f/${fNumber}` : null],
+        ['Shutter',       formatExposure(exposure)],
+        ['ISO',           pick(e, 'ISO', 'ISOSpeedRatings', 'PhotographicSensitivity') != null ? `${pick(e, 'ISO', 'ISOSpeedRatings', 'PhotographicSensitivity')}` : null],
+        ['Flash',         formatFlash(pick(e, 'Flash'))],
+        ['Exposure',      formatExposureMode(pick(e, 'ExposureMode'))],
+        ['White balance', formatWhiteBalance(pick(e, 'WhiteBalance'))],
+        // — Image —
+        ['Resolution',    imgW && imgH ? `${imgW} × ${imgH}` : null],
+        ['Orientation',   formatOrientation(pick(e, 'Orientation'))],
+        // — Location —
+        ['GPS',           lat != null && lng != null ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : null],
+        ['Altitude',      alt != null ? `${Math.round(alt)} m` : null],
+        ['Cam direction', dir != null ? `${Math.round(dir)}° ${cardinalDir(dir)}${magneticDirection(e) ? ' (magnetic)' : ''}` : null],
+        ['Travel dir',    trk != null ? `${Math.round(trk)}° ${cardinalDir(trk)}` : null],
+        ['Speed',         formatGPSSpeed(pick(e, 'GPSSpeed'), pick(e, 'GPSSpeedRef'))],
+        ['GPS time',      formatGPSTimestamp(pick(e, 'GPSTimeStamp'), pick(e, 'GPSDateStamp'))],
+        // — Attribution —
+        ['Creator',       creator],
+        ['Description',   desc],
+        ['Keywords',      keywords],
+        ['Copyright',     copyright]
+    ].filter(r => r[1] != null && String(r[1]).trim());   // some cameras fill a field with spaces
+}
+
+/* What the dot on the metadata button tells: 'gps' for a position, 'data' for anything else worth a
+   look, '' for nothing. Size and orientation are left in stripped files too, so they do not count. */
+function exifMark(e) {
+    if (!e) return '';
+    try {
+        const names = exifRows(e).map(([k]) => k);
+        if (names.includes('GPS')) return 'gps';
+        return names.some(k => k !== 'Resolution' && k !== 'Orientation') ? 'data' : '';
+    } catch (err) {
+        return '';   // the card says "Could not read metadata"
+    }
+}
+
 function renderExifCard() {
     const s    = sess();
     const card = document.getElementById('exif-card');
@@ -2892,56 +2962,8 @@ function renderExifCard() {
         const pos = exifLatLng(e);
         const lat = pos ? pos.lat : null;
         const lng = pos ? pos.lng : null;
-        const alt = dmsToDecimal(e.GPSAltitude);
         const dir = finite(e.GPSImgDirection) ? e.GPSImgDirection : null;
-        const trk = finite(e.GPSTrack)        ? e.GPSTrack        : null;
-        const fNumber  = finite(e.FNumber) ? e.FNumber : apexToFNumber(e.ApertureValue);
-        const exposure = finite(e.ExposureTime) ? e.ExposureTime : apexToSeconds(e.ShutterSpeedValue);
-
-        const cameraStr = [e.Make, e.Model].filter(Boolean).join(' ') || null;
-        const lensStr   = e.LensModel && e.LensModel !== e.Model ? e.LensModel : null;
-        const imgW      = pick(e, 'ImageWidth',  'ExifImageWidth',  'PixelXDimension');
-        const imgH      = pick(e, 'ImageHeight', 'ExifImageHeight', 'PixelYDimension');
-        const date      = pick(e, 'DateTimeOriginal', 'DateTimeDigitized', 'DateTime');
-        const software  = pick(e, 'Software', 'CreatorTool');
-        const creator   = pick(e, 'Creator', 'Byline', 'Artist');
-        const desc      = pick(e, 'Description', 'Caption', 'Caption-Abstract', 'ImageDescription');
-        const kwRaw     = pick(e, 'Keywords', 'Subject');
-        const keywords  = kwRaw ? (Array.isArray(kwRaw) ? kwRaw.join(', ') : String(kwRaw)) : null;
-        const copyright = pick(e, 'Copyright', 'Rights');
-
-        const rows = [
-            // — Camera —
-            ['Camera',        cameraStr],
-            ['Lens',          lensStr],
-            ['Software',      software],
-            // — Exposure —
-            ['Date',          formatExifDate(date)],
-            ['Edited',        formatEditedDate(pick(e, 'ModifyDate'), date)],
-            ['Focal length',  pick(e, 'FocalLength')         != null ? `${e.FocalLength} mm` : null],
-            ['35mm equiv',    pick(e, 'FocalLengthIn35mmFilm')!= null ? `${e.FocalLengthIn35mmFilm} mm` : null],
-            ['Aperture',      fNumber != null ? `f/${fNumber}` : null],
-            ['Shutter',       formatExposure(exposure)],
-            ['ISO',           pick(e, 'ISO', 'ISOSpeedRatings', 'PhotographicSensitivity') != null ? `${pick(e, 'ISO', 'ISOSpeedRatings', 'PhotographicSensitivity')}` : null],
-            ['Flash',         formatFlash(pick(e, 'Flash'))],
-            ['Exposure',      formatExposureMode(pick(e, 'ExposureMode'))],
-            ['White balance', formatWhiteBalance(pick(e, 'WhiteBalance'))],
-            // — Image —
-            ['Resolution',    imgW && imgH ? `${imgW} × ${imgH}` : null],
-            ['Orientation',   formatOrientation(pick(e, 'Orientation'))],
-            // — Location —
-            ['GPS',           lat != null && lng != null ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : null],
-            ['Altitude',      alt != null ? `${Math.round(alt)} m` : null],
-            ['Cam direction', dir != null ? `${Math.round(dir)}° ${cardinalDir(dir)}${magneticDirection(e) ? ' (magnetic)' : ''}` : null],
-            ['Travel dir',    trk != null ? `${Math.round(trk)}° ${cardinalDir(trk)}` : null],
-            ['Speed',         formatGPSSpeed(pick(e, 'GPSSpeed'), pick(e, 'GPSSpeedRef'))],
-            ['GPS time',      formatGPSTimestamp(pick(e, 'GPSTimeStamp'), pick(e, 'GPSDateStamp'))],
-            // — Attribution —
-            ['Creator',       creator],
-            ['Description',   desc],
-            ['Keywords',      keywords],
-            ['Copyright',     copyright]
-        ].filter(r => r[1] != null);
+        const rows = exifRows(e);
 
         if (!rows.length) {
             card.innerHTML = '<p class="exif-empty">No metadata found</p>';
@@ -3162,6 +3184,13 @@ function drawPhoto(s) {
     photoCache.img = img; photoCache.key = key;
 }
 
+/* Tooltip of the metadata button, by its dot (exifMark) */
+const EXIF_TITLES = {
+    '':   'Image metadata: nothing useful found',
+    data: 'Image metadata found',
+    gps:  'Image metadata found, with GPS position'
+};
+
 /* The tools of the line bar are always there; without a photo they are greyed out and do nothing.
    The metadata button also works for an image whose metadata came back from a session file. */
 function updateLineBarTools() {
@@ -3173,6 +3202,9 @@ function updateLineBarTools() {
         btn.title = on ? btn.dataset.title : LOAD_FIRST;
     };
     set('btn-exif', !!(s.imgElement || s.exif));
+    const btnExif = document.getElementById('btn-exif');
+    btnExif.dataset.mark = exifMark(s.exif);
+    if (!btnExif.disabled) btnExif.title = EXIF_TITLES[btnExif.dataset.mark];
     set('btn-adjust', !!s.imgElement);
     set('btn-fit', !!s.imgElement);
     set('btn-add-line', !!s.imgElement);
