@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: with a point selected on one line, `Del` could delete that point after you moved on to another line: after adding a line (`E`) or the EXIF ray, or after `F` on another line. It now deletes the new line, the ray or the point being placed
+- Google Maps links with searched coordinates (`…/maps/search/52.1,+13.2`) are read, and so are coordinates given as a place (`…/maps/place/52.1,13.2`)
+- Tests: a page that runs in the browser, with separate storage and nothing to install. It has a test for each bug that must not come back, and repeatable random actions with rules checked after every one. See `tests/README.md`
+
 ## v2.15.0
 
 - **Estimated positions can change, also in saved work.** The position is now the spot closest to all lines at once (least squares), not the mean of all crossings. With lines well spread out little changes; two nearly parallel lines among three or more no longer pull it away (in a test with lines at 0°, 2° and 90°, the typical error fell from 55 m to 6 m)

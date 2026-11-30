@@ -101,6 +101,7 @@ Paste coordinates into the search box in the bar under the map header, or press 
 | Labelled, in either order | `lat 52.4012 lon 13.0645`, or `lon 13.0645 lat 52.4012` |
 | Google Maps link (map view) | `https://www.google.com/maps/@52.4012,13.0645,15z` |
 | Google Maps link (place): the place itself, not the middle of the map | `https://www.google.com/maps/place/…/data=…!3d52.4012!4d13.0645` |
+| Google Maps link (search for coordinates) | `https://www.google.com/maps/search/52.4012,+13.0645` |
 | Google Maps link (query) | `https://maps.google.com/?q=52.4012,13.0645` |
 | Google Earth link | `https://earth.google.com/web/@52.4012,13.0645,35a,1000d,35y,0h,0t,0r` |
 | Apple Maps link | `https://maps.apple.com/?ll=52.4012,13.0645` |

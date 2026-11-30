@@ -114,6 +114,8 @@ This tool was developed with AI assistance. That is disclosed here because the [
 
 Every request, every stored value and all caveats are listed in **[docs/privacy.md](docs/privacy.md)**.
 
+The tests run in the browser on the real app code, with nothing to install: see **[tests/README.md](tests/README.md)**.
+
 ---
 
 ## Running Locally

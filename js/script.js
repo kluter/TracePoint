@@ -1573,6 +1573,14 @@ function parseCoordinates(text) {
         if (/^https?:\/\/([a-z0-9-]+\.)*google\.[a-z.]+\//i.test(s) && !/@[-\d.,]+,3a,/.test(s)) {
             const places = new Map([...s.replace(/%21/g, '!').matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g)].map(p => [p[0], p]));
             if (places.size === 1) { const [p] = places.values(); return validLatLng(+p[1], +p[2]); }
+            // Coordinates that were searched for ("/search/52.1,+13.2"): only with the comma, "12+34" is any text
+            const text = !places.size && /\/maps\/(?:search|place)\/([^/?#]+)/.exec(s)?.[1];
+            if (text) {
+                let typed = '';
+                try { typed = decodeURIComponent(text.replace(/\+/g, ' ')); } catch (err) { /* a broken address */ }
+                const pair = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(typed);
+                if (pair) return validLatLng(+pair[1], +pair[2]);
+            }
         }
         const m = s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) ||
                   s.match(/[?&](?:q|ll|query|center)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);
@@ -2188,10 +2196,18 @@ function deletePoint(lIdx, pIdx) {
     render(); updateUI();
 }
 
+/* Work moves on to another line: the point selected or waiting on the one before is let go, or Del
+   would delete that one instead of what is being worked on now */
+function leavePoints() {
+    state.selectedPoint  = null;
+    state.mapPointTarget = null;
+}
+
 /* The next map click places this point. Runs by itself once a line has its second point,
    and from F, the point pills and the step guide. */
 function startMapPoint(lIdx, pIdx) {
     clearMeasure();   // the next map click belongs to the point, not to a measurement
+    if (state.selectedPoint?.lineIndex !== lIdx) leavePoints();
     state.activeLineIndex = lIdx;
     state.mode = 'map-point';
     state.mapPointTarget = { lineIndex: lIdx, pointIndex: pIdx };
@@ -2240,6 +2256,7 @@ function addLine(atCursor = false) {
     const cr = container.getBoundingClientRect();
     const x  = (atCursor && photoCursor) ? clientToImage(photoCursor).x : (cr.width / 2 - v.tx) / v.scale;
     sess().lines.push({ x: Math.max(0, Math.min(canvas.width, x)), points: [], pristine: true });
+    leavePoints();
     state.activeLineIndex = sess().lines.length - 1;
     state.mode = 'drag-line';
     render(); updateUI();
@@ -3251,6 +3268,7 @@ function addExifRay() {
     });
 
     const lIdx = s.lines.length - 1;
+    leavePoints();
     state.activeLineIndex = lIdx;
     state.mode = 'drag-line';
     rebuildMapForLine(lIdx);
