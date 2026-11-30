@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.15.0
 
 - **Estimated positions can change, also in saved work.** The position is now the spot closest to all lines at once (least squares), not the mean of all crossings. With lines well spread out little changes; two nearly parallel lines among three or more no longer pull it away (in a test with lines at 0°, 2° and 90°, the typical error fell from 55 m to 6 m)
 - The position is computed on the sphere, so it also holds at long distances (before, one test case at 52° latitude was 14 m off at 10 km and 218 m at 40 km) and across the 180° meridian. Rays on the map follow the same great circles
