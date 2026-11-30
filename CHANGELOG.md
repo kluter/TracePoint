@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.14.0
 
 - An ⓘ next to **Add custom layer…** in the basemap list, and **Help and example URLs** in its popup, open the docs on custom layers with tile URLs to try. The popup has a shorter note and text that is easier to read
 - Fixed: a long description or keyword list pushed the image metadata card out of the window. Long text now wraps and scrolls in its row, and the card stays inside the photo panel, also a narrow one
