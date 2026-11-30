@@ -37,7 +37,8 @@ So that a refresh does not lose work, TracePoint saves the open sessions and the
 
 - **It survives** closing the tab, restarting the browser and a hard reload (`Ctrl+F5`, `Ctrl+Shift+R`). A hard reload only skips the cache.
 - **Start fresh** in the ☰ menu of the photo side deletes the saved copy, empties the workspace and removes the view from the address, so a reload starts as on a first visit. Settings stay.
-- **Autosave off** in the same menu deletes the saved copy at once and stores nothing from then on. Use this for sensitive material; closing the tab then leaves no trace of the investigation.
+- **Autosave off** in the same menu deletes the saved copy at once and stores nothing from then on. Use this for sensitive material; once TracePoint confirms the deletion, closing the tab leaves no trace of the investigation. If the browser cannot delete the copy, TracePoint says so: clear the site's data in the browser settings.
+- **If the saved work cannot be read** when TracePoint opens, autosave pauses so nothing overwrites it, and TracePoint says so, also in the ☰ menu. New work is not saved meanwhile: export it, then reload to try again. **Autosave off** and **Start fresh** still delete the saved copy, which also ends the pause.
 - A private window works as usual; the browser deletes the saved copy when that window closes.
 - With TracePoint open in two tabs, only the first one saves. The second restores the saved work, but its own changes are not saved until the first tab is closed, and **Start fresh** deletes the saved copy only in the first. Switching autosave off in either tab deletes the saved copy and stops both from saving.
 

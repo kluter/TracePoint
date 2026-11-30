@@ -53,6 +53,7 @@ function finite(v) { return typeof v === 'number' && Number.isFinite(v); }
 
 const toastCounts = new Map();
 const TOAST_DURATION = 7000;
+const TOAST_FADE = 400;   // as long as the fade of .toast-hiding in style.css
 const TOAST_MAX_STACK = 3;
 
 function showToast(msg, type = 'error') {
@@ -74,12 +75,13 @@ function showToast(msg, type = 'error') {
 function dismissToast(item, msg) {
     if (!item.isConnected || item.classList.contains('toast-hiding')) return;   // already on its way out
     item.classList.add('toast-hiding');
-    item.addEventListener('transitionend', () => {
+    // A timer, not transitionend: that never comes when the fade does not run (a tab in the background)
+    setTimeout(() => {
         item.remove();
         const n = toastCounts.get(msg) || 1;
         if (n <= 1) toastCounts.delete(msg);
         else toastCounts.set(msg, n - 1);
-    }, { once: true });
+    }, TOAST_FADE);
 }
 
 lineBar.addEventListener('click', e => {
@@ -142,6 +144,7 @@ let exportPhotos = localStorage.getItem(EXPORT_PHOTOS_KEY) === '1';
 const AUTOSAVE_KEY = 'tp-autosave';   // localStorage: '0' = switched off
 let autosaveOn    = localStorage.getItem(AUTOSAVE_KEY) !== '0';
 let autosaveReady = false;            // false until the restore on start has finished, so the empty start state never overwrites saved work
+let autosavePaused = false;           // the saved work could not be read on start: nothing is written over it until it is deleted on purpose or read after a reload
 let autosaveTimer = null;
 let autosaveOwner = !navigator.locks; // only one tab writes the store (see claimAutosave); no Web Locks API: single-tab behaviour
 
@@ -226,6 +229,7 @@ function redo() {
 /* ---- ZOOM / PAN helpers ---- */
 let isPanning = false, panStart = { x: 0, y: 0 }, panOrigin = { tx: 0, ty: 0 };
 const MIN_SCALE = 0.1, MAX_SCALE = 20;
+const MIN_FILE_SCALE = 0.001;   // lowest zoom taken from a session file: a very large photo may be fitted below MIN_SCALE
 
 function applyTransform() {
     const v = sess().view;
@@ -1497,25 +1501,76 @@ function parseCoordinates(text) {
         return m ? validLatLng(+m[1], +m[2]) : null;
     }
 
-    const mercator = parseWebMercator(s);
-    if (mercator) return mercator;
+    const plain = s.replace(/[‐-–−]/g, '-')                           // typographic minus signs
+                   .replace(/[​-‏‪-‮⁠﻿]/g, '');        // invisible characters that come along when copying
+    return parseWebMercator(plain) || parseCoordinateText(plain);
+}
 
-    const norm = s.replace(/[″“”]|''/g, '"').replace(/[′‘’]/g, "'");
-    const PART = /(?<![A-Za-z])([NSEW])?\s*([-+]?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*'\s*)?(?:(\d+(?:\.\d+)?)\s*"\s*)?([NSEW](?![A-Za-z]))?/gi;
-    const parts = [];
-    for (const m of norm.matchAll(PART)) {
-        const [, pre, deg, min, sec, post] = m;
-        if ((min && +min >= 60) || (sec && +sec >= 60)) return null;
-        const hemi = (pre || post || '').toUpperCase();
-        let v = Math.abs(+deg) + (min ? +min / 60 : 0) + (sec ? +sec / 3600 : 0);
-        if (deg.startsWith('-') || hemi === 'S' || hemi === 'W') v = -v;
-        parts.push({ v, hemi });
+/* Two numbers with their letters (N S E W) or labels (lat, lon), before or after the number.
+   The text is read piece by piece, and anything that has no place in coordinates rejects all of it:
+   a wrong pin is worse than none. */
+const COORD_NUMBER = /([-+]?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*'\s*)?(?:(\d+(?:\.\d+)?)\s*"\s*)?/y;
+const COORD_LETTER = /(north|south|east|west|[nsew])(?![a-z])\.?(?:\s*[:=])?/iy;
+const COORD_LABEL  = /(latitude|lat|longitude|long|lon|lng)(?![a-z])\.?(?:\s*[:=])?/iy;
+const COORD_FILLER = /(?:coordinates?|coords?|gps|geo|location|position)(?![a-z])(?:\s*:)?|[\s,;|~&@()[\]{}/]/iy;
+
+function parseCoordinateText(text) {
+    const s = text.replace(/[′‘’´]/g, "'").replace(/[″“”]|''/g, '"')
+        .replace(/[º˚]|(?<![a-z])deg(?:rees?)?(?![a-z])/gi, '°')
+        .replace(/lat(?=l(?:on|ng))/gi, 'lat ')                                      // "LatLng(…)"
+        .replace(/^(["'])([^"']*|.*[NSEW])\1$/is, '$2')                              // the whole text in quotes
+        .replace(/(["'])(lat(?:itude)?|lng|lon(?:g|gitude)?|[-+]?\d+\.\d+)\1/gi, '$2')   // JSON: "lat": "52.40"
+        .replace(/[\s.,;]+$/, '');
+
+    const numbers = [], letters = [], labels = [];
+    for (let pos = 0; pos < s.length;) {
+        const read = (re) => { re.lastIndex = pos; return re.exec(s); };
+        let m;
+        if ((m = read(COORD_NUMBER))) {
+            const [, deg, min, sec] = m;
+            if ((min && +min >= 60) || (sec && +sec >= 60)) return null;
+            const raw = m[0].trimEnd();   // the space behind it is a separator, see below
+            numbers.push({ raw, start: pos, end: pos + raw.length, negative: deg.startsWith('-'),
+                           v: Math.abs(+deg) + (min ? +min / 60 : 0) + (sec ? +sec / 3600 : 0) });
+            pos += raw.length;
+            continue;
+        }
+        if ((m = read(COORD_LETTER))) letters.push({ is: m[1][0].toUpperCase(), start: pos, end: pos + m[0].length });
+        else if ((m = read(COORD_LABEL))) labels.push({ is: /^lat/i.test(m[1]) ? 'lat' : 'lng', start: pos, end: pos + m[0].length });
+        else if (!(m = read(COORD_FILLER))) return null;
+        pos += m[0].length;
     }
-    if (parts.length !== 2) return null;
+    if (numbers.length !== 2 || letters.length > 2 || labels.length > 2) return null;
 
-    let [a, b] = parts;
-    if (/[EW]/.test(a.hemi) || /[NS]/.test(b.hemi)) [a, b] = [b, a];           // hemisphere letters decide
-    else if (!a.hemi && !b.hemi && Math.abs(a.v) > 90 && Math.abs(b.v) <= 90) [a, b] = [b, a]; // lng first
+    let [a, b] = numbers;
+    const gap = s.slice(a.end, b.start);
+    // Side by side, only a sign ("+40.71-074.00") or unit signs keep two numbers apart; "5-12" is a range
+    if (!gap && !(/^[-+]/.test(a.raw) && /^[-+]/.test(b.raw)) && !(/[°'"]$/.test(a.raw) && /[°'"]$/.test(b.raw))) return null;
+    if (gap.includes('/') && !(a.raw.includes('.') && b.raw.includes('.')) && !letters.length && !labels.length) return null;   // a date
+
+    // Two letters (or labels) belong to the numbers in their order, whichever side they are on. A single one
+    // between the numbers belongs to the first, unless it is a label, follows a comma or touches the second.
+    const assign = (marks, key) => {
+        if (marks.length === 2) { a[key] = marks[0].is; b[key] = marks[1].is; return; }
+        const [m] = marks;
+        if (!m) return;
+        const before = s.slice(a.end, m.start), after = s.slice(m.end, b.start);
+        const second = m.start > b.start ||
+                       (m.start > a.start && (key === 'label' || /[,;]/.test(before) || (before && !after)));
+        (second ? b : a)[key] = m.is;
+    };
+    assign(letters, 'letter');
+    assign(labels, 'label');
+
+    for (const n of numbers) {
+        const axis = n.letter && (/[NS]/.test(n.letter) ? 'lat' : 'lng');
+        if (axis && n.label && axis !== n.label) return null;
+        n.axis = axis || n.label;
+        if (n.negative || n.letter === 'S' || n.letter === 'W') n.v = -n.v;
+    }
+    if (a.axis && a.axis === b.axis) return null;
+    if (a.axis === 'lng' || b.axis === 'lat') [a, b] = [b, a];                                       // letters and labels decide
+    else if (!a.axis && !b.axis && Math.abs(a.v) > 90 && Math.abs(b.v) <= 90) [a, b] = [b, a];       // lng first
     return validLatLng(a.v, b.v);
 }
 
@@ -1750,15 +1805,18 @@ function buildCoordSearch() {
 }
 buildCoordSearch();
 
-/* Ctrl+V anywhere on the page (outside text fields): an image in the clipboard opens as a photo,
-   text does the same as the search box. An image wins over text ("Copy image" on a web page carries both).
+/* Ctrl+V anywhere on the page: an image in the clipboard opens as a photo, text does the same as the
+   search box. An image wins over text ("Copy image" on a web page carries both). In a text field, text
+   is pasted as usual and only an image without text opens; sliders and switches take no text.
    Only what is pasted is read, on the paste itself — the page never reads the clipboard on its own. */
 document.addEventListener('paste', (e) => {
     const t = e.target;
-    if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+    const textField = (t.tagName === 'INPUT' && !['range', 'checkbox'].includes(t.type)) ||
+                      t.tagName === 'TEXTAREA' || t.isContentEditable;
+    const text  = e.clipboardData && e.clipboardData.getData('text');
     const image = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
+    if (textField && (text || !image)) return;
     if (image) { e.preventDefault(); openPastedImage(image); return; }
-    const text = e.clipboardData && e.clipboardData.getData('text');
     if (!text || !text.trim()) return;
     const c = parseCoordinates(text);
     if (!c) return showToast(isShortMapLink(text) ? SHORT_LINK_NOTE : 'No coordinates found in clipboard.');
@@ -2444,6 +2502,7 @@ function renderSessionMenu() {
              Autosave</label>
          <input type="checkbox" id="autosave-switch" class="adjust-switch" role="switch" aria-label="Autosave" ${autosaveOn ? 'checked' : ''}>`;
     saveRow.querySelector('input').onchange = (e) => { setAutosave(e.target.checked); renderSessionMenu(); };
+    if (autosaveOn && autosavePaused) el('div', 'session-note', menu).textContent = PAUSED_NOTE;   // stays after the toast is gone
 
     // ---- Demo: a photo to try the method on ----
     section('Demo');
@@ -2696,8 +2755,7 @@ function loadImage(file, s = sess(), fromStore = false, onReady = null) {
         scheduleAutosave();
         if (onReady) onReady();
 
-        // Read EXIF metadata — enable all segments so XMP/IPTC fields are included
-        exifr.parse(file, { tiff: true, exif: true, gps: true, xmp: true, iptc: true })
+        readMetadata(file)
             .then(exif => { s.exif = exif || null; })
             .catch(() => { s.exif = null; })
             .finally(() => {
@@ -2844,9 +2902,36 @@ function formatGPSTimestamp(ts, dateStamp) {
     return `${date}${time} UTC`;
 }
 
+/* All segments, so XMP and IPTC fields are included. exifr calls EXIF's DateTimeDigitized "CreateDate",
+   and XMP has a CreateDate too: when the file was made, not when the photo was taken. They arrive as one
+   field, so without a capture date a second read of EXIF alone tells whether it is the digitized date. */
+async function readMetadata(file) {
+    const e = await exifr.parse(file, { tiff: true, exif: true, gps: true, xmp: true, iptc: true });
+    if (e && e.CreateDate != null && e.DateTimeOriginal == null && e.DateTimeDigitized == null) {
+        const own = await exifr.parse(file, ['CreateDate']).catch(() => null);
+        if (own?.CreateDate != null) e.DateTimeDigitized = own.CreateDate;
+    }
+    return e;
+}
+
 /* Return the first non-null value found across multiple possible field names */
 function pick(e, ...keys) {
     for (const k of keys) { if (e[k] != null) return e[k]; }
+    return null;
+}
+
+/* The first field with text in it. XMP fields can be lists, and { lang, value } or a list of those,
+   one per language: then the default language, else the first. */
+function pickText(e, ...keys) {
+    const str = (v) => typeof v === 'string' || finite(v) ? String(v).trim() : '';
+    const one = (v) => str(v && typeof v === 'object' ? v.value : v);
+    for (const k of keys) {
+        const v = e[k];
+        const text = !Array.isArray(v) ? one(v)
+            : v.some(x => x?.lang) ? one(v.find(x => x?.lang === 'x-default') || v[0])
+            : v.map(one).filter(Boolean).join(', ');
+        if (text) return text;
+    }
     return null;
 }
 
@@ -2895,13 +2980,14 @@ function exifRows(e) {
     const lensStr   = e.LensModel && e.LensModel !== e.Model ? e.LensModel : null;
     const imgW      = pick(e, 'ImageWidth',  'ExifImageWidth',  'PixelXDimension');
     const imgH      = pick(e, 'ImageHeight', 'ExifImageHeight', 'PixelYDimension');
-    const date      = pick(e, 'DateTimeOriginal', 'DateTimeDigitized', 'DateTime');
+    // exifr's names: EXIF and IPTC fields start with a capital, XMP's creator, description, subject and rights do not
+    const date      = pick(e, 'DateTimeOriginal', 'DateTimeDigitized');   // not DateTime: that is the change date
+    const focal35   = Number(pick(e, 'FocalLengthIn35mmFormat', 'FocalLengthIn35mmFilm'));   // 0 = unknown
     const software  = pick(e, 'Software', 'CreatorTool');
-    const creator   = pick(e, 'Creator', 'Byline', 'Artist');
-    const desc      = pick(e, 'Description', 'Caption', 'Caption-Abstract', 'ImageDescription');
-    const kwRaw     = pick(e, 'Keywords', 'Subject');
-    const keywords  = kwRaw ? (Array.isArray(kwRaw) ? kwRaw.join(', ') : String(kwRaw)) : null;
-    const copyright = pick(e, 'Copyright', 'Rights');
+    const creator   = pickText(e, 'Creator', 'creator', 'Byline', 'Artist');
+    const desc      = pickText(e, 'Description', 'description', 'Caption', 'ImageDescription');
+    const keywords  = pickText(e, 'Keywords', 'Subject', 'subject');
+    const copyright = pickText(e, 'Copyright', 'Rights', 'rights', 'CopyrightNotice');
 
     return [
         // — Camera —
@@ -2912,7 +2998,7 @@ function exifRows(e) {
         ['Date',          formatExifDate(date)],
         ['Edited',        formatEditedDate(pick(e, 'ModifyDate'), date)],
         ['Focal length',  pick(e, 'FocalLength')         != null ? `${e.FocalLength} mm` : null],
-        ['35mm equiv',    pick(e, 'FocalLengthIn35mmFilm')!= null ? `${e.FocalLengthIn35mmFilm} mm` : null],
+        ['35mm equiv',    focal35 > 0 ? `${focal35} mm` : null],
         ['Aperture',      fNumber != null ? `f/${fNumber}` : null],
         ['Shutter',       formatExposure(exposure)],
         ['ISO',           pick(e, 'ISO', 'ISOSpeedRatings', 'PhotographicSensitivity') != null ? `${pick(e, 'ISO', 'ISOSpeedRatings', 'PhotographicSensitivity')}` : null],
@@ -3269,11 +3355,16 @@ btnOriginal.addEventListener('click', toggleOriginal);
 btnCardOriginal.addEventListener('click', toggleOriginal);
 
 /* Fit: the whole photo, centred in the panel, as right after loading (never enlarged past 100 %) */
+function fitScale(img) {
+    const cr = container.getBoundingClientRect();
+    return Math.min(cr.width / img.width, cr.height / img.height, 1);
+}
+
 function fitPhoto(s = sess()) {
     const img = s.imgElement;
     if (!img) return;
     const cr = container.getBoundingClientRect();
-    s.view.scale = Math.min(cr.width / img.width, cr.height / img.height, 1);
+    s.view.scale = fitScale(img);
     s.view.tx = (cr.width  - img.width  * s.view.scale) / 2;
     s.view.ty = (cr.height - img.height * s.view.scale) / 2;
 }
@@ -3676,7 +3767,7 @@ function applySessionData(list, keepView = false) {
         if (sd.view && typeof sd.view === 'object') {
             const { scale, tx, ty, rotation } = sd.view;
             if (finite(scale) && scale > 0) {
-                s.view.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+                s.view.scale = Math.min(MAX_SCALE, Math.max(MIN_FILE_SCALE, scale));
                 if (finite(tx)) s.view.tx = tx;
                 if (finite(ty)) s.view.ty = ty;
             }
@@ -3807,7 +3898,7 @@ function sessionsHaveWork() {
 }
 
 function scheduleAutosave() {
-    if (!autosaveOn || !autosaveReady || !autosaveOwner) return;
+    if (!autosaveOn || !autosaveReady || !autosaveOwner || autosavePaused) return;
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(autosaveWrite, 400);
 }
@@ -3815,7 +3906,7 @@ function scheduleAutosave() {
 function autosaveWrite() {
     clearTimeout(autosaveTimer);
     autosaveTimer = null;
-    if (!autosaveOn || !autosaveReady || !autosaveOwner) return;
+    if (!autosaveOn || !autosaveReady || !autosaveOwner || autosavePaused) return;
     if (sessions[activeSessionIndex]) saveLiveMap(sessions[activeSessionIndex]);
     const json = sessionsHaveWork()
         ? JSON.stringify({ json_version: JSON_VERSION, exported: new Date().toISOString(), active: activeSessionIndex,
@@ -3835,15 +3926,21 @@ function autosaveWrite() {
 }
 
 function autosavePutImage(s) {
-    if (!autosaveOn || !autosaveOwner || !s.imageFile) return;
+    if (!autosaveOn || !autosaveOwner || autosavePaused || !s.imageFile) return;
     autosaveTx('readwrite', store => { store.put(s.imageFile, 'img:' + s.id); }).catch(autosaveFailed);
 }
 
+/* Resolves with whether the saved copy is really gone; then there is nothing left to protect either */
 function autosaveClearStore() {
     clearTimeout(autosaveTimer);
     autosaveTimer = null;
-    return autosaveTx('readwrite', store => { store.clear(); }).catch(() => {});
+    return autosaveTx('readwrite', store => { store.clear(); }).then(() => {
+        if (autosavePaused) { autosavePaused = false; renderSessionMenu(); }
+        return true;
+    }, () => false);
 }
+const CLEAR_FAILED_NOTE = "the saved copy could not be deleted. Clear this site's data in the browser settings.";
+const PAUSED_NOTE = 'Your saved work could not be read. Autosave is paused so it is not overwritten. Export any new work (Ctrl+S), then reload to try again.';
 
 /* Back to one empty session. The map keeps its view unless resetMap is set. */
 function resetWorkspace(resetMap) {
@@ -3862,9 +3959,17 @@ function resetWorkspace(resetMap) {
 async function autosaveRestore() {
     await claimAutosave();
     if (!autosaveOn) { if (autosaveOwner) await autosaveClearStore(); autosaveReady = true; return; }
+    try { await openAutosaveDb(); }
+    catch (err) { autosaveReady = true; return; }   // no IndexedDB here: work without autosave (this tab cannot write either)
     let json = null;
     try { json = await autosaveTx('readonly', store => store.get('session')); }
-    catch (err) { autosaveReady = true; return; }   // no IndexedDB here: work without autosave
+    catch (err) {
+        // The saved work is there but cannot be read: the next write would replace it with the empty start state
+        autosavePaused = true;
+        autosaveReady  = true;
+        showToast(PAUSED_NOTE);
+        return;
+    }
     if (json != null) {
         try {
             const data = JSON.parse(json);
@@ -3876,12 +3981,18 @@ async function autosaveRestore() {
                 const id = saved[i].id;
                 if (typeof id === 'string' && id) s.id = id;
             });
+            let unreadable = 0;
             for (const s of restored) {
-                const file = await autosaveTx('readonly', store => store.get('img:' + s.id));
-                if (file instanceof Blob) loadImage(file, s, true);
+                // A photo that cannot be read costs only itself: its session asks for the photo again, and
+                // its saved copy stays for the next start (autosaveWrite keeps the images of all sessions)
+                try {
+                    const file = await autosaveTx('readonly', store => store.get('img:' + s.id));
+                    if (file instanceof Blob) loadImage(file, s, true);
+                } catch (err) { unreadable++; }
             }
             switchToSession(Number.isInteger(data.active) && sessions[data.active] ? data.active : 0);
             if (hashView) applyMapView(hashView);
+            if (unreadable) showToast(`${unreadable} saved photo${unreadable > 1 ? 's' : ''} could not be read. Lines and points are back: add the photo again, or reload to retry.`);
         } catch (err) {
             if (autosaveOwner) await autosaveClearStore();
             resetWorkspace(false);
@@ -3898,11 +4009,15 @@ function setAutosave(on) {
         autosaveWarned = false;
         sessions.forEach(autosavePutImage);
         autosaveWrite();
-        showToast(autosaveOwner ? 'Autosave on. Work is kept in this browser.'
+        if (autosavePaused) showToast(PAUSED_NOTE);
+        else showToast(autosaveOwner ? 'Autosave on. Work is kept in this browser.'
                                 : 'Autosave on. The other TracePoint tab saves its work; this tab saves once that one is closed.', 'success');
     } else {
-        autosaveClearStore();
-        showToast('Autosave off. Saved copy deleted.', 'success');
+        autosaveClearStore().then(cleared => {
+            if (autosaveOn) { autosaveWrite(); return; }   // switched on again meanwhile; a pause held its write back
+            if (cleared) showToast('Autosave off. Saved copy deleted.', 'success');
+            else showToast('Autosave is off, but ' + CLEAR_FAILED_NOTE);
+        });
     }
 }
 
@@ -3914,7 +4029,11 @@ window.addEventListener('storage', (e) => {
     const on = e.newValue !== '0';
     if (on === autosaveOn) return;
     autosaveOn = on;
-    if (!on) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+    if (!on) {
+        clearTimeout(autosaveTimer); autosaveTimer = null;
+        // Paused here: the saved work was given up in the other tab. Deleting it here too ends the pause.
+        if (autosavePaused) autosaveClearStore().then(() => { if (autosaveOn) autosaveWrite(); });
+    }
     else if (autosaveOwner && autosaveReady) { autosaveWarned = false; sessions.forEach(autosavePutImage); autosaveWrite(); }
     renderSessionMenu();
 });
@@ -3925,9 +4044,11 @@ window.addEventListener('storage', (e) => {
    the globe spins. Stays: the settings (basemap, Globe | 2D, terrain, sky, key layout and the like).
    With TracePoint open in another tab, that tab owns the saved copy; it is left to it. */
 function startFresh() {
-    const hasWork = sessionsHaveWork() || searchPins.length > 0;
-    if (hasWork && !confirm('Start fresh? All images with their lines and points, the pins and the saved copy in this browser are removed. Settings stay. This cannot be undone.')) return;
-    (autosaveOwner ? autosaveClearStore() : Promise.resolve()).then(() => {
+    // Paused: the workspace may be empty, but there is saved work that could not be read
+    const hasWork = sessionsHaveWork() || searchPins.length > 0 || autosavePaused;
+    if (hasWork && !confirm((autosavePaused && autosaveOwner ? 'Your saved work could not be read. Start fresh deletes it for good.\n\n' : '') +
+'Start fresh? All images with their lines and points, the pins and the saved copy in this browser are removed. Settings stay. This cannot be undone.')) return;
+    (autosaveOwner ? autosaveClearStore() : Promise.resolve(true)).then(cleared => {
         clearMeasure();
         if (street.open) setStreetOpen(false);
         searchPins.forEach(p => p.marker.remove());
@@ -3938,7 +4059,8 @@ function startFresh() {
         resetWorkspace(true);   // one empty image, the map at the whole world
         history.replaceState(null, '', location.pathname + location.search);   // no view in the address
         startIdleSpin(true);
-        showToast(autosaveOwner ? 'Fresh start.' : 'Fresh start. The saved copy belongs to the other open TracePoint tab.', 'success');
+        if (!cleared) showToast('The workspace is empty, but ' + CLEAR_FAILED_NOTE);
+        else showToast(autosaveOwner ? 'Fresh start.' : 'Fresh start. The saved copy belongs to the other open TracePoint tab.', 'success');
     });
 }
 
@@ -3963,7 +4085,9 @@ container.addEventListener('wheel', (e) => {
     // One wheel notch (about 100 px) zooms 12 %; a trackpad's many small steps add up to the same
     const px     = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1);
     const factor = Math.pow(1.12, -Math.max(-1, Math.min(1, px / 100)));
-    const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * factor));
+    // A very large photo fits the panel below MIN_SCALE: zooming out stops there instead, and never jumps in
+    const minScale = Math.min(MIN_SCALE, fitScale(sess().imgElement), v.scale);
+    const newScale = Math.min(MAX_SCALE, Math.max(minScale, v.scale * factor));
     v.tx = mouseX - (mouseX - v.tx) * (newScale / v.scale);
     v.ty = mouseY - (mouseY - v.ty) * (newScale / v.scale);
     v.scale = newScale;
@@ -4364,7 +4488,7 @@ ctxSub.addEventListener('mouseleave', leaveCtxSub);
 map.on('contextmenu', (e) => {
     e.preventDefault();
     const la = e.lngLat.lat.toFixed(6);
-    const ln = e.lngLat.lng.toFixed(6);
+    const ln = e.lngLat.wrap().lng.toFixed(6);   // the flat map repeats: 200° there is -160°
     const z  = Math.round(map.getZoom()) + 1;
 
     ctxMenu.innerHTML = '';
@@ -4710,9 +4834,10 @@ function recomputeIntersection() {
 
     mo.intersectionLatLng = { lat: avgLat, lng: avgLng };
 
+    const shownLng = new maplibregl.LngLat(avgLng, avgLat).wrap().lng;   // only the text: the rays need it unwrapped
     mo.intersectionMarker = new maplibregl.Marker({ element: el('div', 'intersection-marker') })
         .setLngLat([avgLng, avgLat])
-        .setPopup(coordPopup('Estimated Position', `${avgLat.toFixed(6)}, ${avgLng.toFixed(6)}`, 'tp-popup', 14))
+        .setPopup(coordPopup('Estimated Position', `${avgLat.toFixed(6)}, ${shownLng.toFixed(6)}`, 'tp-popup', 14))
         .addTo(map);
 
     if (popupOpen) mo.intersectionMarker.togglePopup();

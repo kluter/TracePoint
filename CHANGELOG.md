@@ -6,6 +6,15 @@
 - Fixed: a long description or keyword list pushed the image metadata card out of the window. Long text now wraps and scrolls in its row, and the card stays inside the photo panel, also a narrow one
 - The image metadata card shows the time with seconds, and **Edited** when the file's metadata gives a change date other than the time the photo was taken. If that date names its time zone, the time is shown as recorded, with the zone
 - A small dot on the `</>` button tells that the photo has metadata worth a look: yellow with a GPS position, grey without. Size and orientation alone do not count
+- Fixed: coordinates with the letter first could land in the wrong place. `N 40.7128 W 74.0060` was pinned in Asia instead of New York, and `N40.7128 W74.0060` lost a digit. `−` now counts as a minus sign, `lon … lat …` is read in that order, and text that is not coordinates (`10:30`, a sentence with two numbers) no longer drops a pin
+- Fixed: one saved photo that could not be read deleted the whole autosave. Now only that photo is missing, and its saved copy is kept
+- Fixed: if the saved work could not be read on start, TracePoint opened empty without a word and the next click deleted it. Autosave now pauses and says so, also in the ☰ menu, until a reload can read it. **Autosave off** and **Start fresh** still delete it, and Start fresh asks first
+- Fixed: **Autosave off** and **Start fresh** reported success even when the saved copy could not be deleted. They now say so
+- Fixed: the metadata card left out the digitized date, the 35mm equivalent, the IPTC copyright and XMP's creator, description, keywords and copyright; a photo with nothing else got no dot
+- Fixed: `Ctrl+V` did nothing for a photo while a text field had the focus, or for anything while a slider or switch had it
+- Fixed: zooming out on a very large photo zoomed in, and its zoom was not restored
+- Fixed: on a repeat of the 2D map, the right-click menu, its links and the estimated position could show a longitude beyond 180°
+- Fixed: notifications could get stuck when their fade-out did not run, and after three the same message no longer appeared
 
 ## v2.13.0
 

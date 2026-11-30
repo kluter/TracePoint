@@ -80,11 +80,11 @@ The same in both layouts:
 
 Drop an image onto the left panel, paste one with `Ctrl+V`, or click **Browse**. To work on several images at once, open the **☰** image menu and click **+ Add image**, or click **+** after the image tabs.
 
-A pasted photo opens as `pasted_image_01`, `pasted_image_02`, … and has no EXIF data, because the clipboard hands over pixels only. Drop the file instead if you need its GPS or camera data.
+Pasting a photo works from a text field too, unless the clipboard also holds text: then the text goes into the field. A pasted photo opens as `pasted_image_01`, `pasted_image_02`, … and has no EXIF data, because the clipboard hands over pixels only. Drop the file instead if you need its GPS or camera data.
 
 ## Coordinate search
 
-Paste coordinates into the search box in the bar under the map header, or press `Ctrl+V` anywhere outside a text field. Each location gets a numbered pin and a row in the pin list at the top-left of the map, which brightens on hover. The map keeps your zoom if you are already at town level or closer, otherwise it flies to zoom 14.
+Paste coordinates into the search box in the bar under the map header, or press `Ctrl+V` anywhere outside a text field (a slider or switch does not count as one). Each location gets a numbered pin and a row in the pin list at the top-left of the map, which brightens on hover. The map keeps your zoom if you are already at town level or closer, otherwise it flies to zoom 14.
 
 ### Accepted formats
 
@@ -94,11 +94,11 @@ Paste coordinates into the search box in the bar under the map header, or press 
 | Decimal, space | `52.401234 13.064567` |
 | Negative values (S / W) | `-33.8568, 151.2153` |
 | Decimal with hemisphere | `52.4012° N, 13.0645° E` |
-| Hemisphere letter first | `N 52.4012 E 13.0645` |
+| Hemisphere letter first | `N 40.7128 W 74.0060`, or `N40.7128 W74.0060` |
 | Degrees, minutes, seconds | `52°24'04.4"N 13°03'52.4"E` |
 | Degrees, decimal minutes | `52°24.073'N 13°03.874'E` |
 | Longitude first | `13.0645° E, 52.4012° N`, or `151.2153, -33.8568` |
-| Labelled | `lat 52.4012 lon 13.0645` |
+| Labelled, in either order | `lat 52.4012 lon 13.0645`, or `lon 13.0645 lat 52.4012` |
 | Google Maps link (map view) | `https://www.google.com/maps/@52.4012,13.0645,15z` |
 | Google Maps link (query) | `https://maps.google.com/?q=52.4012,13.0645` |
 | Google Earth link | `https://earth.google.com/web/@52.4012,13.0645,35a,1000d,35y,0h,0t,0r` |
@@ -111,7 +111,7 @@ Paste coordinates into the search box in the bar under the map header, or press 
 | Any link with `lat=` and `lon=` or `lng=` | `https://example.com/?lat=52.4012&lon=13.0645` |
 | Web Mercator metres (x, y) | `1454336, 6872995` |
 
-The first number is read as latitude, unless N/S/E/W letters or a value above 90 say otherwise.
+The first number is read as latitude, unless N/S/E/W letters, lat/lon labels or a value above 90 say otherwise. The typographic minus (`−`) counts as a minus sign. Text with anything else in it, such as a time, a date or a sentence, is not read as coordinates.
 
 A link's zoom level is ignored: a pasted link drops a pin like any other paste. Short links such as `maps.app.goo.gl/…` contain no coordinates and cannot be read without asking their server, so TracePoint asks you to open them and copy the full address. Baidu uses its own shifted coordinate system; its links are converted in the browser and land within some metres.
 
