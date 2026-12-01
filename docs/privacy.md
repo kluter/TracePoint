@@ -51,6 +51,7 @@ TracePoint saves the open sessions and their photos in this browser's `IndexedDB
 - **Start fresh** (☰ menu) deletes the saved copy, empties the workspace and removes the view from the address. Settings stay.
 - **Autosave off** (☰ menu) deletes the saved copy and stores nothing from then on. Use this for sensitive material; once TracePoint confirms the deletion, closing the tab leaves no saved work behind. If the copy cannot be deleted, TracePoint says so: clear the site's data in the browser settings.
 - **If the saved work cannot be read or restored**, autosave pauses so nothing overwrites it. New work is not saved meanwhile: export it, then reload to try again. **Autosave off** and **Start fresh** still delete the saved copy, which ends the pause.
+- **If a photo does not fit in the browser's storage**, TracePoint still tries to save lines and points, but the browser may refuse those too, especially in a private window. If TracePoint says autosave failed, export your work.
 - **With two tabs open, only the first one saves.** Once it is closed or reloaded, the second takes over, but only while it is on screen. It loads newer saved work if you changed nothing in it. If both have changes, or the saved copy is gone, it asks which to keep and writes nothing until you answer.
 - **In two tabs**, **Start fresh** deletes the saved copy only in the first one. **Autosave off** in either deletes it and stops both from saving.
 

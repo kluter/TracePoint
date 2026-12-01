@@ -2609,6 +2609,10 @@ function renderSessionMenu() {
          <input type="checkbox" id="autosave-switch" class="adjust-switch" role="switch" aria-label="Autosave" ${autosaveOn ? 'checked' : ''}>`;
     saveRow.querySelector('input').onchange = (e) => { setAutosave(e.target.checked); renderSessionMenu(); };
     if (autosaveOn && autosavePaused) el('div', 'session-note', menu).textContent = PAUSED_NOTE;   // stays after the toast is gone
+    const failedNote = el('div', 'session-note', menu);   // so does this one, until a save works (see setAutosaveWarned)
+    failedNote.id = 'autosave-failed-note';
+    failedNote.textContent = FAILED_NOTE;
+    failedNote.hidden = !(autosaveOn && autosaveWarned);
 
     // ---- Demo: a photo to try the method on ----
     section('Demo');
@@ -3956,7 +3960,8 @@ function importSessions(file) {
    ============================================================ */
 const AUTOSAVE_STORE = 'autosave';
 let autosaveDb = null;        // Promise<IDBDatabase>, opened on first use
-let autosaveWarned = false;
+let autosaveWarned = false;   // the last save of the session failed, and a message said so
+let autosaveSince = 0;        // when the first change still waiting for its save was made
 
 /* The store is shared by every tab of this site, and a write removes the images it does not know.
    So only one tab writes: the one holding the Web Lock. A second tab still restores the saved work
@@ -4112,8 +4117,11 @@ function openAutosaveDb() {
     return autosaveDb;
 }
 
-/* One transaction on the store; resolves with the result of the request fn returns (if any) */
-function autosaveTx(mode, fn) {
+/* One transaction on the store; resolves with the result of the request fn returns (if any).
+   commit: fn makes all its requests at once, so the transaction is committed right away. Without that,
+   it waits for the page to handle their results, and a page that is being closed no longer does:
+   the browser then drops the transaction. */
+function autosaveTx(mode, fn, commit = false) {
     const open = () => openAutosaveDb().then(db => db.transaction(AUTOSAVE_STORE, mode));
     return open().catch(err => {
         if (err?.name !== 'InvalidStateError') throw err;
@@ -4123,13 +4131,24 @@ function autosaveTx(mode, fn) {
         const req = fn(tx.objectStore(AUTOSAVE_STORE));
         tx.oncomplete = () => resolve(req?.result);
         tx.onerror = tx.onabort = () => reject(tx.error);
+        if (commit) tx.commit?.();
     }));
 }
 
+const FAILED_NOTE = 'Autosave failed: browser storage is full or blocked. Export your work (Ctrl+S).';
+
 function autosaveFailed() {
     if (autosaveWarned) return;
-    autosaveWarned = true;
-    showToast('Autosave failed: browser storage is full or blocked.');
+    setAutosaveWarned(true);
+    showToast(FAILED_NOTE);
+}
+
+/* Also shows or hides the note in the ☰ menu. Only the note: drawing the whole menu again would end
+   the renaming of an image. */
+function setAutosaveWarned(warned) {
+    autosaveWarned = warned;
+    const note = document.getElementById('autosave-failed-note');
+    if (note) note.hidden = !(autosaveOn && warned);
 }
 
 /* A photo, lines, or a session that waits for its photo (imported or restored without it) */
@@ -4141,10 +4160,14 @@ function sessionsHaveWork() {
     return sessions.some(sessionHasWork);
 }
 
+/* Saves after a pause of 400 ms, but at the latest 2 s after the first change: dragging or zooming the
+   photo calls this all the time */
 function scheduleAutosave() {
     if (!autosaveOn || !autosaveReady || !autosaveOwner || autosavePaused) return;
+    const now = performance.now();
+    if (autosaveTimer === null) autosaveSince = now;
     clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(autosaveWrite, 400);
+    autosaveTimer = setTimeout(autosaveWrite, Math.max(0, Math.min(400, autosaveSince + 2000 - now)));
 }
 
 function autosaveWrite() {
@@ -4156,22 +4179,36 @@ function autosaveWrite() {
         ? JSON.stringify({ json_version: JSON_VERSION, exported: new Date().toISOString(), active: activeSessionIndex,
                            sessions: sessions.map(s => ({ ...sessionToData(s), id: s.id })) })
         : null;
-    const keep = new Set(sessions.map(s => 'img:' + s.id));
-    let have = new Set(), freed = false;
+    const savedIds = sessions.map(s => s.id);
+    // The session has a transaction of its own, so that it is kept when the page is being closed.
+    // The photos follow only once it is saved: until then, the older saved copy still needs its own.
     autosaveTx('readwrite', store => {
         if (json) store.put(json, 'session'); else store.delete('session');
+    }, true).then(() => {
+        setAutosaveWarned(false);   // it works (again): a later failure is worth a new message
+        autosaveTidyPhotos(savedIds);
+    }, autosaveFailed);
+}
+
+/* Photos of removed images go, missing ones are put back. savedIds: the images in the session just
+   saved. Those open now stay too: one may have been added since. A failure is no reason for a
+   message, as the session is saved; the next save tries again. */
+function autosaveTidyPhotos(savedIds) {
+    if (!autosaveOn || autosavePaused) return;
+    let have = new Set(), freed = false;
+    autosaveTx('readwrite', store => {
+        const keep = new Set([...savedIds, ...sessions.map(s => s.id)].map(id => 'img:' + id));
         store.getAllKeys().onsuccess = (e) => {
             have = new Set(e.target.result);
             // images of removed sessions go too
             have.forEach(k => { if (k !== 'session' && !keep.has(k)) { store.delete(k); freed = true; } });
         };
     }).then(() => {
-        autosaveWarned = false;   // it works (again): a later failure is worth a new message
         if (freed) sessions.forEach(s => { s.photoSaveFailed = false; });   // there is room again: try once more
         // A photo missing from the store (deleted from another tab) is put back. In a write of its own:
         // a photo the browser cannot store would take the lines and points down with it
         sessions.forEach(s => { if (!have.has('img:' + s.id) && !s.photoSaveFailed) autosavePutImage(s); });
-    }).catch(autosaveFailed);
+    }).catch(() => {});
 }
 
 /* One photo. A failed one is not tried again with every edit, only once there may be room for it
@@ -4179,12 +4216,12 @@ function autosaveWrite() {
 function autosavePutImage(s) {
     if (!autosaveOn || !autosaveOwner || autosavePaused || !s.imageFile) return;
     const file = s.imageFile;
-    autosaveTx('readwrite', store => { store.put(file, 'img:' + s.id); })
+    autosaveTx('readwrite', store => { store.put(file, 'img:' + s.id); }, true)
         .then(() => { if (s.imageFile === file) s.photoSaveFailed = false; })
         .catch(() => {
             if (s.imageFile !== file || s.photoSaveFailed) return;
             s.photoSaveFailed = true;
-            showToast(`The photo of "${s.name}" could not be autosaved: browser storage may be full. Lines and points are saved separately. Keep the photo file.`);
+            showToast(`The photo of "${s.name}" could not be autosaved: browser storage may be full. TracePoint still tries to save lines and points. Keep the photo file.`);
         });
 }
 
@@ -4192,7 +4229,7 @@ function autosavePutImage(s) {
 function autosaveClearStore() {
     clearTimeout(autosaveTimer);
     autosaveTimer = null;
-    return autosaveTx('readwrite', store => { store.clear(); }).then(() => {
+    return autosaveTx('readwrite', store => { store.clear(); }, true).then(() => {
         if (autosavePaused) { autosavePaused = false; renderSessionMenu(); }
         return true;
     }, () => false);
@@ -4283,7 +4320,7 @@ function setAutosave(on) {
     autosaveOn = on;
     prefSet(AUTOSAVE_KEY, on ? '1' : '0');
     if (on) {
-        autosaveWarned = false;
+        setAutosaveWarned(false);
         sessions.forEach(s => { s.photoSaveFailed = false; autosavePutImage(s); });
         autosaveWrite();
         if (autosavePaused) showToast(PAUSED_NOTE);
@@ -4312,7 +4349,7 @@ window.addEventListener('storage', (e) => {
         if (autosavePaused) autosaveClearStore().then(() => { if (autosaveOn) autosaveWrite(); });
     }
     else if (autosaveOwner && autosaveReady) {
-        autosaveWarned = false;
+        setAutosaveWarned(false);
         sessions.forEach(s => { s.photoSaveFailed = false; autosavePutImage(s); });
         autosaveWrite();
     }
