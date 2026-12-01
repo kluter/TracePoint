@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.15.2
 
 - Fixed: edits made right before closing or reloading the page could be lost, and a photo added right before could be, too
 - Fixed: dragging or zooming the photo without a pause held autosave back. Changes are now saved after 2 seconds at the latest
