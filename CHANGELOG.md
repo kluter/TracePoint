@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.15.1
 
 - Fixed: with a point selected on one line, `Del` could delete that point after you moved on to another line: after adding a line (`E`) or the EXIF ray, or after `F` on another line. It now deletes the new line, the ray or the point being placed
 - Google Maps links with searched coordinates (`…/maps/search/52.1,+13.2`) are read, and so are coordinates given as a place (`…/maps/place/52.1,13.2`)
