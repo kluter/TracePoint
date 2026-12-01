@@ -10,8 +10,8 @@ Per image that has something on the map:
 
 | Item | Geometry | Notes |
 |---|---|---|
-| Estimated position | point | where the rays cross; two or more lines |
-| Error ellipse | polygon | three or more lines |
+| Estimated position | point | two or more lines with a usable crossing |
+| Error ellipse | polygon | with a position from three or more lines |
 | Ray of each line | line | 50 km behind P1 to 50 km ahead (or to P2 where that is farther), with a vertex every 5 km and at P2, so it follows the great circle as on the map |
 | Map points | points | L1 P1, L1 P2, … |
 

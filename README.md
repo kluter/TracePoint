@@ -14,101 +14,82 @@
 
 Draw a vertical line across a photograph and it passes through objects at different depths: foreground, midground, horizon. Each of those objects can be found on a map, and together they define a geographic bearing: a **ray**.
 
-Repeat for a second line and you get a second ray. **Where the rays cross is where the photographer was standing.**
+Repeat for a second line and you get a second ray. **Where the rays cross is where the photographer was standing.** More lines make the position more reliable.
 
-The more lines you add, the more rays are generated and the more robustly the position is determined. This is a photographic application of the surveying technique known as **[Resection by Intersection](https://en.wikipedia.org/wiki/Position_resection_and_intersection)**, the same principle used to triangulate a position from known landmarks.
+This is a photographic application of the surveying technique known as **[Resection by Intersection](https://en.wikipedia.org/wiki/Position_resection_and_intersection)**.
 
 ---
 
 ## Features
 
-- **Camera position with a confidence measure:** rays from up to 5 lines per photo intersect on the map, and a [confidence ellipse](#reading-the-confidence-ellipse) shows how far to trust the result
-- **Several photos of one scene:** each photo gets its own rays and intersection, all shown on the map together
-- **Check against reality:** 3D terrain and buildings with the camera's field of view matched to the photo's lens, street-level imagery from Panoramax or Mapillary, and the GPS position from the photo's metadata
-- **Paste any coordinates:** decimal, degrees-minutes-seconds, or a link from Google Maps, Apple Maps, Bing, OpenStreetMap and [more](docs/controls.md#accepted-formats) drops a pin
-- **Any basemap:** satellite, Sentinel-2, topographic and street maps built in, plus [custom XYZ layers](docs/map-layers.md)
-- **Imagery back to 2014:** [Esri Wayback](docs/map-layers.md#esri-wayback) with a timeline of every capture at the place you are looking at, dated by when it was taken
-- **Local only:** no server, no uploads, no tracking. Work is autosaved in your browser and can be exported to a file, photos included, or as [KML and GeoJSON](docs/export.md) for Google Earth and GIS
+- **Camera position with an error estimate:** up to 5 lines per photo give a position, and from three lines on an [error ellipse](#reading-the-error-ellipse)
+- **Several photos of one scene:** each gets its own rays and position, all shown on the map together
+- **Check against reality:** 3D terrain and buildings with the field of view matched to the photo's lens, street-level imagery from Panoramax or Mapillary, and the GPS position from the photo's metadata
+- **Paste any coordinates:** decimal, degrees-minutes-seconds, or a link from [many map services](docs/controls.md#accepted-formats) drops a pin
+- **Any basemap:** satellite and street maps, [Esri Wayback](docs/map-layers.md#esri-wayback) imagery back to 2014 with a timeline of capture dates, and your own [XYZ layers](docs/map-layers.md#custom-map-layers)
+- **Local only:** no uploads, no tracking. Work is autosaved in your browser and can be exported to a file, or as [KML and GeoJSON](docs/export.md)
 
 ---
 
 ## How to Use
 
-> New here? Open the **☰** menu on the photo side and pick **Potsdam, Germany** under Demo for a guided walkthrough.
+> New here? Open the **☰** menu on the photo side and pick **Potsdam, Germany** under Demo.
 
 1. **Load a photo:** drop it onto the left panel, paste it with `Ctrl+V`, or click **Browse**. If it is tilted, straighten it first with the level tool (`W`).
 2. **Add a line** (`E`) and drag it over something you can also find on the map: a building corner, tower, road junction.
 3. **Mark two points** on the line by clicking it twice, then click where each of them is on the map.
-4. **Repeat with a second line.** The rays appear and the pulsing yellow marker shows the estimated camera position. A third line adds the confidence ellipse.
+4. **Repeat with a second line.** The pulsing yellow marker shows the estimated camera position. A third line adds the error ellipse.
 5. **Save your work** from the **☰** menu, or with `Ctrl+S`.
-
-> **Tip:** use objects at different depths for a more accurate bearing, and lines spread across the photo for a better intersection.
 
 ![TracePoint Result](assets/Potsdam_Result.jpg)
 
----
-
-## Controls
-
-Two key layouts, switched with **Photo | Map** in the help card. **Photo** (default) keeps the left hand on the photo tools; **Map** moves the map with `W` `A` `S` `D` and turns it with `Q` / `E` while held. The table shows Photo; Map is in [docs/controls.md](docs/controls.md#keyboard-shortcuts).
+The most important keys, in the default **Photo** layout:
 
 | Key | Action |
 |---|---|
-| `E` / `R` | New line / delete active line |
-| `F` | Place the next unmapped point on the map |
-| `W` | Level tool / reset rotation |
-| `1` – `5` | Jump to line 1–5 |
+| `E` | New line |
+| `F` | Place the next point on the map |
+| `W` | Level tool |
 | `Del` | Delete the selected point, or the active line |
 | `Esc` | Cancel / deselect |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
-| `Ctrl+S` | Export all images |
-| `Ctrl+V` | Paste a photo or coordinates |
-| `M` | Measure a distance on the map |
-| `N` | Reset the map to north |
-| `X` | Toggle the help card |
-| Drag (empty photo) | Pan the photo |
-| Ctrl + drag | Rotate and tilt the map |
+| `Ctrl+Z` | Undo |
 
-Every mouse and menu control, street-level imagery, and the accepted coordinate formats are listed in **[docs/controls.md](docs/controls.md)**.
+All controls, and the **Map** layout that moves the map with `W` `A` `S` `D`, are in **[docs/controls.md](docs/controls.md)**.
 
 ---
 
-## Reading the Confidence Ellipse
+## Reading the Error Ellipse
 
-When three or more lines are used, a dashed ellipse appears around the estimated camera position. Its size and shape tell you how much to trust the result.
+With three or more lines, a dashed ellipse appears around the estimated position.
 
-| Ellipse shape | Meaning | Confidence |
-|-------|---------|------------|
-| Small and round | Rays converge tightly from all directions | High |
-| Small and elongated | Good estimate, but uncertain along one axis. Two lines may be nearly parallel | Moderate |
-| Large and round | General spread in all directions, recheck geo points or add more lines | Low |
-| Large and elongated | One bearing is likely off, or two lines run too close to parallel | Low |
+- **It has about an 80 % chance of containing the camera**, as long as the lines are only off by small, random and similar errors. It cannot account for a wrong landmark.
+- **Small and round is best.** If it is long, add a line at a different angle. If it is large, check your points too.
+- **With only three lines it can still look too small**, when they happen to meet almost in one spot. More lines make it more reliable.
 
 ![Ellipse comparison](assets/ellipse_comparison.png)
-The ideal result is a small, round ellipse. If you see a large or elongated one, adding a line at a different angle usually improves it significantly.
 
-How it is computed: the estimated position is the spot closest to all rays at once ([least squares](https://en.wikipedia.org/wiki/Least_squares)). How far the rays miss it sets the size of the ellipse, the angles between them its shape: it stretches in the direction they say least about. It holds the true position with 80 % probability, as long as the lines are only off by chance (clicks, small alignment errors) and about equally; a landmark that was mistaken for another is not covered. Three lines say little about their own error, so their ellipse is drawn larger, and for a single photo it can still come out too small when the three happen to meet almost in one spot. More lines make it more reliable.
+The position is the spot closest to all rays at once ([least squares](https://en.wikipedia.org/wiki/Least_squares)), computed on a spherical Earth.
 
 ---
 
-## Limitations
+## Accuracy and Limitations
 
-Rays and the estimated position are computed along great circles on a spherical Earth. Each ray is drawn 50 km either way, or as far as its second point; the position can lie beyond that. Lines that all cross at less than 0.5°, or only more than 1000 km from every map point, give no position. At long distances a small error in a point grows with the distance from the camera, so place the two points of a line far apart. Accuracy degrades with:
+For the best result, use a photo taken with the camera held level and lines spread across it, and place the two points of each line far apart, on objects at different depths.
 
-- **Steep mountainous terrain:** landmarks far above or below the camera shift the apparent bearing.
-- **Aerial photography:** shooting downward from a plane or drone has the same effect.
-- **Very long distances:** beyond some tens of kilometres, the difference between a sphere and the true shape of the Earth and the bending of light in the air start to matter.
-- **Heavily distorted lenses:** fisheye or extreme wide-angle lenses bend straight lines.
+- **A camera pointing up or down** makes vertical things lean, so a line may no longer stand for a single direction. This matters most when the two points differ a lot in height, as in mountains or aerial photos. TracePoint does not correct it; the level tool only fixes a sideways tilt.
+- **Strongly distorted lenses**, such as fisheye or extreme wide-angle, bend straight lines.
+- **Long distances** make small errors in a point count for more. Beyond some tens of kilometres, the Earth's exact shape and the bending of light in the air matter too.
+- **No position is shown** if all lines cross at less than 0.5°, or the result is more than 1000 km from every map point. Rays are drawn 50 km either way, or as far as the second point; the position can lie beyond that.
 
 ---
 
 ## Security & Privacy
 
-- **Your photos never leave your machine.** They are processed in the browser; no request carries image data. Check it yourself in DevTools → Network.
-- **The only requests are for map data:** tiles, elevation and buildings from public servers, plus any custom layer you add. They contain no image and no session data, but tile coordinates do reveal which area you are looking at. Use a VPN or Tor if that matters.
-- **Street-level imagery** is the one feature that sends a position on purpose, and only while its panel is open.
+- **Your photos never leave your machine.** Check it yourself in DevTools → Network.
+- **Map data comes from outside servers.** Their requests reveal which area you are looking at, including lookups of imagery dates with Esri Wayback. Use a VPN or Tor if that matters.
+- **Street-level imagery** sends the position you look up, only while its panel is open.
 - **Autosave** keeps your work in this browser only. Switch it off in the ☰ menu for sensitive material. Saved work and exported files are not encrypted.
-- **Imported files cannot run code**, and the code is plain, unminified JavaScript with two pinned, bundled libraries ([MapLibre GL JS](https://maplibre.org/), [exifr](https://github.com/MikeKovarik/exifr)). Nothing is loaded from a CDN.
+- **Imported files cannot run code.** TracePoint is plain, unminified JavaScript with two bundled libraries ([MapLibre GL JS](https://maplibre.org/), [exifr](https://github.com/MikeKovarik/exifr)) and no CDN.
 
 This tool was developed with AI assistance. That is disclosed here because the [risks of opaque, AI-generated OSINT tools](https://www.dutchosintguy.com/post/vibe-coding-is-becoming-an-osint-risk) are real; the answer is readable code anyone can verify.
 
@@ -134,19 +115,8 @@ Current version: **v2.15.1**. All releases are listed in [CHANGELOG.md](CHANGELO
 
 ## Recognition
 
-### Curated Lists
-
-| List | Section |
-|---|---|
-| [jivoi/awesome-osint](https://github.com/jivoi/awesome-osint) | Image Analysis |
-| [Astrosp/Awesome-OSINT-List](https://github.com/Astrosp/Awesome-OSINT-List) | GEO |
-| [The-Osint-Toolbox/Geolocation-OSINT](https://github.com/The-Osint-Toolbox/Geolocation-OSINT) | Geolocation |
-
-### Press
-
-| Publication | Publisher |
-|---|---|
-| [TracePoint: A Browser-Based Tool for Image Geolocation by Ray Intersection](https://remote-sensing.org/tracepoint-a-browser-based-tool-for-image-geolocation-by-ray-intersection/) | Earth Observation Research Cluster, University of Würzburg |
+- **Lists:** [jivoi/awesome-osint](https://github.com/jivoi/awesome-osint) (Image Analysis), [Astrosp/Awesome-OSINT-List](https://github.com/Astrosp/Awesome-OSINT-List) (GEO), [The-Osint-Toolbox/Geolocation-OSINT](https://github.com/The-Osint-Toolbox/Geolocation-OSINT) (Geolocation)
+- **Press:** [TracePoint: A Browser-Based Tool for Image Geolocation by Ray Intersection](https://remote-sensing.org/tracepoint-a-browser-based-tool-for-image-geolocation-by-ray-intersection/), Earth Observation Research Cluster, University of Würzburg
 
 ---
 
