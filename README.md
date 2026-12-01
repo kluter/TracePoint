@@ -97,16 +97,6 @@ Every request, every stored value and all caveats are listed in **[docs/privacy.
 
 ---
 
-## Running Locally
-
-```bash
-npx serve .
-# or
-python3 -m http.server
-```
-
----
-
 ## Changelog
 
 Current version: **v2.15.1**. All releases are listed in [CHANGELOG.md](CHANGELOG.md).
@@ -115,8 +105,19 @@ Current version: **v2.15.1**. All releases are listed in [CHANGELOG.md](CHANGELO
 
 ## Recognition
 
-- **Lists:** [jivoi/awesome-osint](https://github.com/jivoi/awesome-osint) (Image Analysis), [Astrosp/Awesome-OSINT-List](https://github.com/Astrosp/Awesome-OSINT-List) (GEO), [The-Osint-Toolbox/Geolocation-OSINT](https://github.com/The-Osint-Toolbox/Geolocation-OSINT) (Geolocation)
-- **Press:** [TracePoint: A Browser-Based Tool for Image Geolocation by Ray Intersection](https://remote-sensing.org/tracepoint-a-browser-based-tool-for-image-geolocation-by-ray-intersection/), Earth Observation Research Cluster, University of Würzburg
+### Curated Lists
+
+| List | Section |
+|---|---|
+| [jivoi/awesome-osint](https://github.com/jivoi/awesome-osint) | Image Analysis |
+| [Astrosp/Awesome-OSINT-List](https://github.com/Astrosp/Awesome-OSINT-List) | GEO |
+| [The-Osint-Toolbox/Geolocation-OSINT](https://github.com/The-Osint-Toolbox/Geolocation-OSINT) | Geolocation |
+
+### Press
+
+| Publication | Publisher |
+|---|---|
+| [TracePoint: A Browser-Based Tool for Image Geolocation by Ray Intersection](https://remote-sensing.org/tracepoint-a-browser-based-tool-for-image-geolocation-by-ray-intersection/) | Earth Observation Research Cluster, University of Würzburg |
 
 ---
 
