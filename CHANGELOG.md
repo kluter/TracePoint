@@ -4,6 +4,8 @@
 
 - Fixed: edits made right before closing or reloading the page could be lost, and a photo added right before could be, too
 - Fixed: dragging or zooming the photo without a pause held autosave back. Changes are now saved after 2 seconds at the latest
+- Fixed: if another image opened after a map marker was pressed but before it was moved, the marker of the hidden image could jump far away
+- Fixed: the estimated position could be wrong after a marker drag was interrupted by switching images
 - If autosave fails, the message says to export your work, and the ☰ menu shows it until a save works
 
 ## v2.15.1

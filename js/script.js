@@ -5069,10 +5069,11 @@ mapBox.addEventListener('pointerleave', () => { placingMouse.inside = false; upd
 
 /* Dragging a geo marker: the ray follows live, intersection and ellipse recompute on release.
    Esc while dragging snaps the point back (see the keyboard handler). Only the active session's
-   markers are draggable (setMarkersDraggable on session switch). */
+   markers are draggable (setMarkersDraggable on session switch). A marker that was already pressed
+   when its image was left still starts a drag in MapLibre: that one is cancelled from the start. */
 function attachMarkerDrag(marker, pt) {
     marker.on('dragstart', () => {
-        markerDrag = { marker, pt, origin: { ...pt.geo }, cancelled: false };
+        markerDrag = { marker, pt, origin: { ...pt.geo }, cancelled: !marker.isDraggable() };
         hideCtxMenu();
     });
     marker.on('drag', () => {
@@ -5101,7 +5102,8 @@ function cancelMarkerDrag() {
     markerDrag.cancelled = true;
     markerDrag.pt.geo = { ...markerDrag.origin };
     markerDrag.marker.setLngLat([markerDrag.origin.lng, markerDrag.origin.lat]);
-    rebuildWorkSource();
+    // A key may have worked out the position during the drag. No image is active while one is being removed
+    if (sess()) recomputeIntersection(); else rebuildWorkSource();
     return true;
 }
 
