@@ -620,14 +620,14 @@ button:disabled     { opacity: 0.3; cursor: not-allowed; }
 }
 .modal-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .modal-actions button { padding: 6px 14px; font-size: 12px; }
-#version-modal .modal-actions { flex-wrap: wrap; }
-/* Shown instead of a dead page when the map cannot start (createMap in script.js) */
-#start-error {
+/* Over the whole page: the map cannot start (createMap in script.js), or a newer tab is open (coverTab) */
+#start-error, #other-tab {
     position: fixed; inset: 0; z-index: 6000;
     display: flex; align-items: center; justify-content: center;
     padding: 24px max(24px, calc(50vw - 260px));
     background: #0c0c0c; color: #ffdc32; font-size: 15px; line-height: 1.6;
 }
+#other-tab { flex-direction: column; gap: 14px; }
 button.btn-primary { background: #2a2000; color: #ffdc32; border-color: #ffdc32; }
 button.btn-primary:hover:not(:disabled) { background: #004a6e; color: #fff; }
 .intersection-marker {

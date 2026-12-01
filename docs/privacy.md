@@ -48,14 +48,12 @@ Apart from its own files, TracePoint only contacts the servers below, and only w
 TracePoint saves the open sessions and their photos in this browser's `IndexedDB`. Nothing is uploaded or synced, but anyone who can use this browser profile can open TracePoint and see the work.
 
 - **It survives** closing the tab, restarting the browser and a hard reload. A private window deletes it when the window closes.
-- **Start fresh** (☰ menu) deletes the saved copy, empties the workspace and removes the view from the address. Settings stay.
-- **Autosave off** (☰ menu) deletes the saved copy and stores nothing from then on. Use this for sensitive material; once TracePoint confirms the deletion, closing the tab leaves no saved work behind. If the copy cannot be deleted, TracePoint says so: clear the site's data in the browser settings.
-- **If the saved work cannot be read or restored**, autosave pauses so nothing overwrites it. New work is not saved meanwhile: export it, then reload to try again. **Autosave off** and **Start fresh** still delete the saved copy, which ends the pause.
-- **If a photo does not fit in the browser's storage**, TracePoint still tries to save lines and points, but the browser may refuse those too, especially in a private window. If TracePoint says autosave failed, export your work.
-- **With two tabs open, only the first one saves.** Once it is closed or reloaded, the second takes over, but only while it is on screen. It loads newer saved work if you changed nothing in it. If both have changes, or the saved copy is gone, it asks which to keep and writes nothing until you answer.
-- **In two tabs**, **Start fresh** deletes the saved copy only in the first one. **Autosave off** in either deletes it and stops both from saving.
+- **Start fresh** (☰ menu) deletes the saved copy, empties the workspace and removes the view from the address. Settings stay, and so does a saved copy that belongs to another tab.
+- **Autosave off** (☰ menu) deletes the saved copy and stops saving in every open tab. Use this for sensitive material. If the copy cannot be deleted, TracePoint says so: clear the site's data in the browser settings. **On** saves the work in that tab only.
+- **One tab at a time.** With autosave on, a new tab takes over the saved work and covers the one before. **Use here** reloads that tab with the latest saved work. A tab with autosave off, or with work that could not be saved, is not covered.
+- **If autosave isn't working**, TracePoint says so, also in the ☰ menu: export your work. Saved work that cannot be fully read is never written over; that tab saves nothing until a reload can read it. **Autosave off** and **Start fresh** delete it. If only a photo does not fit in the browser's storage, TracePoint still tries to save lines and points.
 
-Photo adjustments and pins are not saved. `localStorage` holds settings only. `sessionStorage` and cookies are not used.
+Photo adjustments and pins are not saved. `localStorage` holds settings, and a random ID for the tab that saves. `sessionStorage` and cookies are not used.
 
 ```javascript
 // Verify in DevTools → Application → Storage
@@ -65,6 +63,7 @@ Photo adjustments and pins are not saved. `localStorage` holds settings only. `s
 //                 { "tp-map-settings": {...} }   ← terrain height, hillshade, sky, haze, elevation tiles, distant detail, 3D buildings, field of view, camera limits
 //                 { "tp-custom-layers": [...] }  ← names and URLs of your custom layers
 //                 { "tp-autosave": "1" }         ← autosave on/off
+//                 { "tp-tab": "…" }             ← random ID of the tab that saves
 //                 { "tp-split": "50.00" }        ← width of the photo side in percent
 //                 { "tp-keys": "photo" }         ← key layout
 //                 { "tp-export-photos": "1" }    ← "Include photos" on/off

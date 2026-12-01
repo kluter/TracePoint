@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.16.0
+
+- **Simpler autosave, one tab at a time:** a new tab takes over the saved work and covers the one before. **Use here** reloads that tab with the latest saved work. The question which version to keep is gone
+- **Autosave off** still holds in every tab; **On** now saves the work in that tab only
+- One message when autosave isn't working, also shown in the ☰ menu, instead of several. Switching autosave and **Start fresh** only show a message if something goes wrong
+- If a saved photo cannot be read, the tab saves nothing, so the saved copy stays as it is. A photo that could not be saved is no longer tried again
+
 ## v2.15.2
 
 - Fixed: edits made right before closing or reloading the page could be lost, and a photo added right before could be, too

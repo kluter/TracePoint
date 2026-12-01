@@ -150,11 +150,10 @@ let exportPhotos = prefGet(EXPORT_PHOTOS_KEY) === '1';
 const AUTOSAVE_KEY = 'tp-autosave';   // localStorage: '0' = switched off
 let autosaveOn    = prefGet(AUTOSAVE_KEY) !== '0';
 let autosaveReady = false;            // false until the restore on start has finished, so the empty start state never overwrites saved work
-let autosavePaused = false;           // the saved work could not be read on start: nothing is written over it until it is deleted on purpose or read after a reload
+let autosaveBlocked = false;          // the saved work could not be read, or a newer tab saves now: this tab writes nothing
+let autosaveFailed = false;           // the last save failed
+let autosaveWarned = false;           // a message said that autosave is not working
 let autosaveTimer = null;
-let autosaveOwner = !navigator.locks; // only one tab writes the store (see claimAutosave); no Web Locks API: single-tab behaviour
-let autosaveBase  = { live: '[]', saved: '[]' };   // the work this tab started from, here and in the store (see takeOverAutosave)
-let autosaveRestored = null;          // promise: the restore on start has finished
 
 /* ---- INTERACTION STATE (not per-session) ---- */
 const state = {
@@ -2608,11 +2607,10 @@ function renderSessionMenu() {
              Autosave</label>
          <input type="checkbox" id="autosave-switch" class="adjust-switch" role="switch" aria-label="Autosave" ${autosaveOn ? 'checked' : ''}>`;
     saveRow.querySelector('input').onchange = (e) => { setAutosave(e.target.checked); renderSessionMenu(); };
-    if (autosaveOn && autosavePaused) el('div', 'session-note', menu).textContent = PAUSED_NOTE;   // stays after the toast is gone
-    const failedNote = el('div', 'session-note', menu);   // so does this one, until a save works (see setAutosaveWarned)
-    failedNote.id = 'autosave-failed-note';
-    failedNote.textContent = FAILED_NOTE;
-    failedNote.hidden = !(autosaveOn && autosaveWarned);
+    const note = el('div', 'session-note', menu);   // stays after the message is gone (see showAutosaveTrouble)
+    note.id = 'autosave-note';
+    note.textContent = AUTOSAVE_NOTE;
+    note.hidden = !(autosaveOn && autosaveTrouble());
 
     // ---- Demo: a photo to try the method on ----
     section('Demo');
@@ -2843,7 +2841,6 @@ function loadImage(file, s = sess(), fromStore = false, onReady = null) {
         s.currentObjectURL = url;
         s.imgElement = img;
         s.imageFile = file;
-        s.photoIsNew = !fromStore;       // not in the saved copy this tab started from (see workPrint)
         s.photoSaveFailed = false;
         s.imageFilename = file.name || s.imageFilename;
         s.pendingImageFilename = null;
@@ -3957,146 +3954,67 @@ function importSessions(file) {
    id and the active index), key "img:<session id>" holds the image file of a session.
    Nothing leaves the browser. A hard reload does not clear it; the Autosave switch and
    Start fresh in the session menu do.
+
+   One tab at a time: the newest tab takes over the saved work, and the one before is covered
+   until it is reloaded. So there is only ever one version of the work. With autosave off,
+   tabs have nothing to do with each other.
    ============================================================ */
 const AUTOSAVE_STORE = 'autosave';
+const AUTOSAVE_NOTE = "Autosave isn't working. Export your work (Ctrl+S).";
 let autosaveDb = null;        // Promise<IDBDatabase>, opened on first use
-let autosaveWarned = false;   // the last save of the session failed, and a message said so
 let autosaveSince = 0;        // when the first change still waiting for its save was made
 
-/* The store is shared by every tab of this site, and a write removes the images it does not know.
-   So only one tab writes: the one holding the Web Lock. A second tab still restores the saved work
-   but keeps its changes to itself until the first tab is closed, then takes over.
-   Only a tab that is on screen waits for the lock: a reload lets go of it for a moment, and a
-   forgotten tab in the background must not take it then. What was saved meanwhile is never simply
-   written over (see takeOverAutosave). */
-const AUTOSAVE_LOCK = 'tracepoint-autosave';
+/* localStorage: the tab that saves. Without localStorage there is nothing to tell tabs apart by. */
+const TAB_KEY = 'tp-tab';
+const TAB_ID  = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+function claimAutosave()    { prefSet(TAB_KEY, TAB_ID); }
+function ownsAutosave()     { return (prefGet(TAB_KEY) ?? TAB_ID) === TAB_ID; }
+function autosaveIsOff()    { return prefGet(AUTOSAVE_KEY) === '0'; }   // switched off, in whichever tab
 
-function claimAutosave() {
-    if (!navigator.locks) return Promise.resolve();
-    const hold = () => new Promise(() => {});   // never settles: the lock lasts as long as the tab
-    return new Promise(resolve => {
-        navigator.locks.request(AUTOSAVE_LOCK, { ifAvailable: true }, (lock) => {
-            if (!lock) { resolve(); return; }
-            autosaveOwner = true;
-            resolve();
-            return hold();
-        }).catch(() => { autosaveOwner = true; resolve(); });
-    }).then(() => {
-        if (autosaveOwner) return;
-        if (autosaveOn) showToast('TracePoint is open in another tab. Autosave is paused here until that tab is closed.');
-        let waiting = null, held = false;   // waiting: cancels the request
-        const wait = () => {
-            if (held || waiting || document.hidden) return;
-            const ctrl = waiting = new AbortController();
-            navigator.locks.request(AUTOSAVE_LOCK, { signal: ctrl.signal }, async () => {
-                held = true;
-                await takeOverAutosave();
-                return hold();
-            }).catch(() => {}).finally(() => { if (waiting === ctrl) waiting = null; });
-        };
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) { wait(); return; }
-            if (waiting && !held) { waiting.abort(); waiting = null; }
-        });
-        wait();
-    });
+/* Looked up before every write, so a tab can never write over the work of a newer one */
+function canAutosave() {
+    return autosaveOn && autosaveReady && !autosaveBlocked && ownsAutosave() && !autosaveIsOff();
 }
 
-/* What counts as work, as text to compare: the images with their names, lines and points, but not the
-   views. Takes the data of sessionToData (plus id) and what the store holds alike. */
-function workPrint(list) {
-    return JSON.stringify(list
-        .filter(d => d && typeof d === 'object' && (d.imageFilename || d.photoIsNew || d.lines?.length))
-        .map(d => [d.id, d.name, d.imageFilename, !!d.photoIsNew, d.view?.rotation || 0,
-                   (d.lines || []).map(l => [l.x, l.colour || null, l.source || null, (l.points || []).map(p => [p.y, p.geo?.lat ?? null, p.geo?.lng ?? null])])]));
-}
-function liveWorkPrint() {
-    return workPrint(sessions.map(s => ({ ...sessionToData(s), id: s.id, photoIsNew: !!(s.imageFile && s.photoIsNew) })));
-}
-
-/* This tab holds the lock now. Until autosaveOwner is set nothing is written. The other tab may have
-   saved newer work since this one opened:
-   - the saved copy is as this tab found it: this tab goes on from there and saves its own changes
-   - nothing was changed here: the newer saved work is loaded
-   - both have changed, or the saved work is gone: the user decides */
-async function takeOverAutosave() {
-    await autosaveRestored;
-    if (!autosaveOn || autosavePaused) { autosaveOwner = true; return; }   // nothing is written in either case
-    let json, data = null;
-    try {
-        json = await autosaveTx('readonly', store => store.get('session'));
-        if (json != null) {
-            data = JSON.parse(json);
-            if (!Array.isArray(data.sessions)) throw new Error('no sessions');
-        }
-    } catch (err) {
-        pauseAutosave();
-        autosaveOwner = true;
-        return;
+/* Another tab was opened, or switched autosave off */
+function checkOtherTabs() {
+    if (!autosaveOn) return;
+    if (autosaveIsOff()) {
+        autosaveOn = false;   // also if it is switched on again elsewhere: that is for the work there
+        renderSessionMenu();
+    } else if (!ownsAutosave()) {
+        // Work that is not saved would be lost with Use here: this tab stays open, and no longer saves
+        if (autosaveTrouble()) autosaveBlocked = true;
+        else coverTab();
     }
-    const saved = data ? workPrint(data.sessions) : '[]';
-    const live  = liveWorkPrint();
-    if (saved !== autosaveBase.saved && saved !== live) {
-        const load = live === '[]' || (live === autosaveBase.live && saved !== '[]') ||
-                     (await askWhichVersion(saved === '[]')) === 'saved';
-        // Switched off or on while the question was open: the saved copy is not the one it was about
-        const same = !autosaveOn ? false
-            : await autosaveTx('readonly', store => store.get('session')).then(now => (now ?? null) === (json ?? null), () => false);
-        if (load && same) {
-            resetWorkspace(false);
-            if (data && !(await restoreSaved(data))) { autosaveOwner = true; return; }
-            renderSessionMenu();
-            showToast(data ? 'The other tab was closed or reloaded. Its saved work is loaded here, and autosave goes on in this tab.'
-                           : 'This tab is empty now, and autosave goes on here.', 'success');
-            autosaveOwner = true;
-            return;
-        }
-        // It was to be loaded but cannot be read any more (or is another one): never write over it
-        if (load && autosaveOn) { pauseAutosave(); autosaveOwner = true; return; }
-    }
-    autosaveOwner = true;
-    if (autosaveOn) { sessions.forEach(autosavePutImage); autosaveWrite(); }
+}
+window.addEventListener('storage', checkOtherTabs);
+
+function coverTab() {
+    if (document.getElementById('other-tab')) return;
+    const cover = el('div', '', document.body);
+    cover.id = 'other-tab';
+    cover.setAttribute('role', 'alert');
+    el('span', '', cover).textContent = 'TracePoint is open in another tab.';
+    const use = el('button', 'btn-primary', cover);
+    use.type = 'button';
+    use.textContent = 'Use here';
+    use.onclick = () => location.reload();   // this is the newest tab then
+    use.focus();
 }
 
-/* Resolves with 'mine' or 'saved'. No way around an answer: until then nothing is written, and the
-   saved copy stays as it is, also when the tab is closed instead. */
-function askWhichVersion(savedIsEmpty) {
-    const modal = document.getElementById('version-modal');
-    document.getElementById('version-text').textContent = savedIsEmpty
-        ? 'The other TracePoint tab was closed or reloaded. Its saved copy is empty now, but this tab still shows work. Keeping this tab\'s work saves it again.'
-        : 'The other TracePoint tab was closed or reloaded. It saved changes of its own, and this tab has changes too. Only one version can be kept. To have both, export this tab\'s work first.';
-    document.getElementById('btn-version-saved').textContent = savedIsEmpty ? 'Discard it' : 'Load the saved one';
-    modal.style.display = 'flex';
-    const mine = document.getElementById('btn-version-mine');
-    mine.focus();
-    return new Promise(resolve => {
-        const answer = (which) => { modal.style.display = 'none'; resolve(which); };
-        mine.onclick = () => answer('mine');
-        document.getElementById('btn-version-saved').onclick = () => answer('saved');
-        document.getElementById('btn-version-export').onclick = () => exportAllSessions();
-    });
+/* Is there work that is not saved? One message when it starts, and a note in the ☰ menu until it is over.
+   Only the note is changed: drawing the whole menu again would end the renaming of an image. */
+function autosaveTrouble() {
+    return autosaveBlocked || autosaveFailed || sessions.some(s => s.photoSaveFailed);
 }
-{   // Shortcuts and pasting stay out of the page behind the question
-    const modal = document.getElementById('version-modal');
-    ['keydown', 'paste'].forEach(type => window.addEventListener(type, (e) => {
-        if (modal.style.display === 'none') return;
-        e.stopPropagation();
-        if (type === 'paste') { e.preventDefault(); return; }
-        if (e.key !== 'Tab') return;
-        e.preventDefault();   // Tab goes round the three buttons
-        const buttons = [...modal.querySelectorAll('button')];
-        const at = buttons.indexOf(document.activeElement);
-        buttons[(at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus();
-    }, true));
-    window.addEventListener('drop', (e) => {
-        if (modal.style.display !== 'none') { e.preventDefault(); e.stopPropagation(); }
-    }, true);
+function showAutosaveTrouble() {
+    const trouble = autosaveOn && autosaveTrouble();
+    if (trouble && !autosaveWarned) showToast(AUTOSAVE_NOTE);
+    autosaveWarned = trouble;
+    const note = document.getElementById('autosave-note');
+    if (note) note.hidden = !trouble;
 }
-
-/* A connection the browser closes later (site data cleared, storage trouble) is opened again on the next
-   use. A first open that fails is not tried again: the restore never saw what is saved, so a later
-   write could replace it. */
-let autosaveDbWorked = false;
 
 function openAutosaveDb() {
     if (!autosaveDb) autosaveDb = new Promise((resolve, reject) => {
@@ -4104,15 +4022,11 @@ function openAutosaveDb() {
         req.onupgradeneeded = () => req.result.createObjectStore(AUTOSAVE_STORE);
         req.onsuccess = () => {
             const db = req.result;
-            db.onclose = () => { autosaveDb = null; };
+            db.onclose = () => { autosaveDb = null; };   // closed by the browser: opened again on the next use
             db.onversionchange = () => { db.close(); autosaveDb = null; };
-            autosaveDbWorked = true;
             resolve(db);
         };
-        req.onerror = () => {
-            if (autosaveDbWorked) autosaveDb = null;
-            reject(req.error);
-        };
+        req.onerror = () => { autosaveDb = null; reject(req.error); };
     });
     return autosaveDb;
 }
@@ -4135,22 +4049,6 @@ function autosaveTx(mode, fn, commit = false) {
     }));
 }
 
-const FAILED_NOTE = 'Autosave failed: browser storage is full or blocked. Export your work (Ctrl+S).';
-
-function autosaveFailed() {
-    if (autosaveWarned) return;
-    setAutosaveWarned(true);
-    showToast(FAILED_NOTE);
-}
-
-/* Also shows or hides the note in the ☰ menu. Only the note: drawing the whole menu again would end
-   the renaming of an image. */
-function setAutosaveWarned(warned) {
-    autosaveWarned = warned;
-    const note = document.getElementById('autosave-failed-note');
-    if (note) note.hidden = !(autosaveOn && warned);
-}
-
 /* A photo, lines, or a session that waits for its photo (imported or restored without it) */
 function sessionHasWork(s) {
     return !!(s.imgElement || s.lines.length > 0 || s.pendingImageFilename);
@@ -4163,7 +4061,7 @@ function sessionsHaveWork() {
 /* Saves after a pause of 400 ms, but at the latest 2 s after the first change: dragging or zooming the
    photo calls this all the time */
 function scheduleAutosave() {
-    if (!autosaveOn || !autosaveReady || !autosaveOwner || autosavePaused) return;
+    if (!autosaveOn || !autosaveReady || autosaveBlocked) return;
     const now = performance.now();
     if (autosaveTimer === null) autosaveSince = now;
     clearTimeout(autosaveTimer);
@@ -4173,7 +4071,7 @@ function scheduleAutosave() {
 function autosaveWrite() {
     clearTimeout(autosaveTimer);
     autosaveTimer = null;
-    if (!autosaveOn || !autosaveReady || !autosaveOwner || autosavePaused) return;
+    if (!canAutosave()) return;
     if (sessions[activeSessionIndex]) saveLiveMap(sessions[activeSessionIndex]);
     const json = sessionsHaveWork()
         ? JSON.stringify({ json_version: JSON_VERSION, exported: new Date().toISOString(), active: activeSessionIndex,
@@ -4181,47 +4079,38 @@ function autosaveWrite() {
         : null;
     const savedIds = sessions.map(s => s.id);
     // The session has a transaction of its own, so that it is kept when the page is being closed.
-    // The photos follow only once it is saved: until then, the older saved copy still needs its own.
+    // Photos of removed images go only once it is saved: until then, the older saved copy still needs them.
     autosaveTx('readwrite', store => {
         if (json) store.put(json, 'session'); else store.delete('session');
     }, true).then(() => {
-        setAutosaveWarned(false);   // it works (again): a later failure is worth a new message
+        autosaveFailed = false;
         autosaveTidyPhotos(savedIds);
-    }, autosaveFailed);
+    }, () => { autosaveFailed = true; }).then(showAutosaveTrouble);
 }
 
-/* Photos of removed images go, missing ones are put back. savedIds: the images in the session just
-   saved. Those open now stay too: one may have been added since. A failure is no reason for a
-   message, as the session is saved; the next save tries again. */
+/* Photos of removed images go. savedIds: the images in the session just saved. Those open now stay too:
+   one may have been added since. If this fails, the next save tries again. */
 function autosaveTidyPhotos(savedIds) {
-    if (!autosaveOn || autosavePaused) return;
-    let have = new Set(), freed = false;
+    if (!canAutosave()) return;
     autosaveTx('readwrite', store => {
         const keep = new Set([...savedIds, ...sessions.map(s => s.id)].map(id => 'img:' + id));
         store.getAllKeys().onsuccess = (e) => {
-            have = new Set(e.target.result);
-            // images of removed sessions go too
-            have.forEach(k => { if (k !== 'session' && !keep.has(k)) { store.delete(k); freed = true; } });
+            e.target.result.forEach(k => { if (k !== 'session' && !keep.has(k)) store.delete(k); });
         };
-    }).then(() => {
-        if (freed) sessions.forEach(s => { s.photoSaveFailed = false; });   // there is room again: try once more
-        // A photo missing from the store (deleted from another tab) is put back. In a write of its own:
-        // a photo the browser cannot store would take the lines and points down with it
-        sessions.forEach(s => { if (!have.has('img:' + s.id) && !s.photoSaveFailed) autosavePutImage(s); });
     }).catch(() => {});
 }
 
-/* One photo. A failed one is not tried again with every edit, only once there may be room for it
-   (an image was removed, autosave was switched on again, another tab closed). */
+/* One photo, in a transaction of its own: one the browser cannot store must not take the lines and
+   points down with it */
 function autosavePutImage(s) {
-    if (!autosaveOn || !autosaveOwner || autosavePaused || !s.imageFile) return;
+    if (!canAutosave() || !s.imageFile) return;
     const file = s.imageFile;
     autosaveTx('readwrite', store => { store.put(file, 'img:' + s.id); }, true)
-        .then(() => { if (s.imageFile === file) s.photoSaveFailed = false; })
-        .catch(() => {
-            if (s.imageFile !== file || s.photoSaveFailed) return;
-            s.photoSaveFailed = true;
-            showToast(`The photo of "${s.name}" could not be autosaved: browser storage may be full. TracePoint still tries to save lines and points. Keep the photo file.`);
+        .then(() => false, () => true)
+        .then(failed => {
+            if (s.imageFile !== file) return;
+            s.photoSaveFailed = failed;
+            showAutosaveTrouble();
         });
 }
 
@@ -4230,21 +4119,13 @@ function autosaveClearStore() {
     clearTimeout(autosaveTimer);
     autosaveTimer = null;
     return autosaveTx('readwrite', store => { store.clear(); }, true).then(() => {
-        if (autosavePaused) { autosavePaused = false; renderSessionMenu(); }
+        autosaveBlocked = autosaveFailed = false;
+        sessions.forEach(s => { s.photoSaveFailed = false; });
+        showAutosaveTrouble();
         return true;
     }, () => false);
 }
-const CLEAR_FAILED_NOTE = "the saved copy could not be deleted. Clear this site's data in the browser settings.";
-const PAUSED_NOTE = 'Your saved work could not be read. Autosave is paused so it is not overwritten. Export any new work (Ctrl+S), then reload to try again.';
-
-/* Saved work that cannot be read or restored is kept, never deleted: nothing is written over it */
-function pauseAutosave() {
-    autosavePaused = true;
-    clearTimeout(autosaveTimer);
-    autosaveTimer = null;
-    renderSessionMenu();
-    showToast(PAUSED_NOTE);
-}
+const CLEAR_FAILED_NOTE = "The saved copy couldn't be deleted. Clear this site's data in the browser settings.";
 
 /* Back to one empty session. The map keeps its view unless resetMap is set. */
 function resetWorkspace(resetMap) {
@@ -4262,32 +4143,27 @@ function resetWorkspace(resetMap) {
 
 /* Runs once, at the end of this script. A view in the URL hash wins over the saved map view. */
 async function autosaveRestore() {
-    await claimAutosave();
-    if (!autosaveOn) { if (autosaveOwner) await autosaveClearStore(); autosaveReady = true; return; }
-    try { await openAutosaveDb(); }
-    catch (err) { autosaveReady = true; return; }   // no IndexedDB here: work without autosave (this tab cannot write either)
-    let json = null;
-    try { json = await autosaveTx('readonly', store => store.get('session')); }
-    catch (err) {
-        // The saved work is there but cannot be read: the next write would replace it with the empty start state
-        pauseAutosave();
-        autosaveReady = true;
-        return;
-    }
-    if (json != null) {
-        let data = null;
-        try { data = JSON.parse(json); } catch (err) { /* restoreSaved pauses autosave */ }
-        // the address as it was opened, not as the map has rewritten it since
-        if (await restoreSaved(data) && START_VIEW) applyMapView(START_VIEW);
+    if (!autosaveOn) {
+        await autosaveClearStore();
+    } else {
+        claimAutosave();
+        try {
+            const json = await autosaveTx('readonly', store => store.get('session'));
+            // the address as it was opened, not as the map has rewritten it since
+            if (json != null && await restoreSaved(json) && START_VIEW) applyMapView(START_VIEW);
+        } catch (err) { autosaveBlocked = true; }
     }
     autosaveReady = true;
+    sessions.forEach(autosavePutImage);   // a photo added meanwhile
+    showAutosaveTrouble();
 }
 
-/* The content of the store back into the workspace. If that fails, for whatever reason, the saved copy
-   is kept and autosave pauses: deleting it would turn an error in here into lost work.
-   Resolves with whether it worked. */
-async function restoreSaved(data) {
+/* The saved work back into the workspace; resolves with whether there is any to show. Whatever cannot be
+   read or restored is never written over: this tab then saves nothing (autosaveBlocked) until it is
+   reloaded, or the saved copy is deleted on purpose. */
+async function restoreSaved(json) {
     try {
+        const data = JSON.parse(json);
         if (!Array.isArray(data?.sessions) || data.sessions.length === 0) throw new Error('no sessions');
         const saved    = data.sessions.filter(sd => sd && typeof sd === 'object');   // same filter as applySessionData
         const restored = applySessionData(saved, true);
@@ -4295,78 +4171,52 @@ async function restoreSaved(data) {
             const id = saved[i].id;
             if (typeof id === 'string' && id) s.id = id;
         });
-        autosaveBase = { live: workPrint(restored.map(s => ({ ...sessionToData(s), id: s.id }))), saved: workPrint(data.sessions) };
-        let unreadable = 0;
         for (const s of restored) {
-            // A photo that cannot be read costs only itself: its session asks for the photo again, and
-            // its saved copy stays for the next start (autosaveWrite keeps the images of all sessions)
-            try {
+            try {   // a photo that cannot be read: its session asks for it, the others are shown
                 const file = await autosaveTx('readonly', store => store.get('img:' + s.id));
                 if (file instanceof Blob) loadImage(file, s, true);
-            } catch (err) { unreadable++; }
+            } catch (err) { autosaveBlocked = true; }
         }
         switchToSession(Number.isInteger(data.active) && sessions[data.active] ? data.active : 0);
-        if (unreadable) showToast(`${unreadable} saved photo${unreadable > 1 ? 's' : ''} could not be read. Lines and points are back: add the photo again, or reload to retry.`);
         return true;
     } catch (err) {
         console.error('TracePoint: the saved work could not be restored.', err);
-        pauseAutosave();       // before the reset, which would schedule a write
+        autosaveBlocked = true;   // before the reset, which would schedule a write
         resetWorkspace(false);
         return false;
     }
 }
 
+/* Off deletes the saved copy and holds in every open tab. On is for the work in this tab only, so not
+   while another tab has switched it on: the saved copy is the work there. */
 function setAutosave(on) {
+    if (on && prefGet(AUTOSAVE_KEY) === '1') {
+        showToast('Autosave is already on for another tab. To use it here, export your work (Ctrl+S) and reload.');
+        return;
+    }
     autosaveOn = on;
     prefSet(AUTOSAVE_KEY, on ? '1' : '0');
-    if (on) {
-        setAutosaveWarned(false);
-        sessions.forEach(s => { s.photoSaveFailed = false; autosavePutImage(s); });
+    if (on) claimAutosave();
+    autosaveClearStore().then(cleared => {
+        if (!cleared && !autosaveOn) showToast(CLEAR_FAILED_NOTE);
+        if (!cleared && autosaveOn) autosaveBlocked = true;
+        sessions.forEach(autosavePutImage);
         autosaveWrite();
-        if (autosavePaused) showToast(PAUSED_NOTE);
-        else showToast(autosaveOwner ? 'Autosave on. Work is kept in this browser.'
-                                : 'Autosave on. The other TracePoint tab saves its work; this tab saves once that one is closed.', 'success');
-    } else {
-        autosaveClearStore().then(cleared => {
-            if (autosaveOn) { autosaveWrite(); return; }   // switched on again meanwhile; a pause held its write back
-            if (cleared) showToast('Autosave off. Saved copy deleted.', 'success');
-            else showToast('Autosave is off, but ' + CLEAR_FAILED_NOTE);
-        });
-    }
+        showAutosaveTrouble();
+    });
 }
-
-/* The switch is shared by all tabs (localStorage). Switched in another tab, it holds here too:
-   off stops this tab's writes at once (that tab has deleted the saved copy already), on lets the
-   tab that holds the store write it again. */
-window.addEventListener('storage', (e) => {
-    if (e.key !== AUTOSAVE_KEY) return;
-    const on = e.newValue !== '0';
-    if (on === autosaveOn) return;
-    autosaveOn = on;
-    if (!on) {
-        clearTimeout(autosaveTimer); autosaveTimer = null;
-        // Paused here: the saved work was given up in the other tab. Deleting it here too ends the pause.
-        if (autosavePaused) autosaveClearStore().then(() => { if (autosaveOn) autosaveWrite(); });
-    }
-    else if (autosaveOwner && autosaveReady) {
-        setAutosaveWarned(false);
-        sessions.forEach(s => { s.photoSaveFailed = false; autosavePutImage(s); });
-        autosaveWrite();
-    }
-    renderSessionMenu();
-});
 
 /* Start fresh: TracePoint as on a first visit, with or without autosave. Goes: every image with its
    lines and points, pasted pins, a measurement, the street-level panel, the saved copy in this browser
    and the view in the address (so a reload starts fresh too). The map shows the whole world again and
-   the globe spins. Stays: the settings (basemap, Globe | 2D, terrain, sky, key layout and the like).
-   With TracePoint open in another tab, that tab owns the saved copy; it is left to it. */
+   the globe spins. Stays: the settings (basemap, Globe | 2D, terrain, sky, key layout and the like),
+   and a saved copy that belongs to another tab. */
 function startFresh() {
-    // Paused: the workspace may be empty, but there is saved work that could not be read
-    const hasWork = sessionsHaveWork() || searchPins.length > 0 || autosavePaused;
-    if (hasWork && !confirm((autosavePaused && autosaveOwner ? 'Your saved work could not be read. Start fresh deletes it for good.\n\n' : '') +
-'Start fresh? All images with their lines and points, the pins and the saved copy in this browser are removed. Settings stay. This cannot be undone.')) return;
-    (autosaveOwner ? autosaveClearStore() : Promise.resolve(true)).then(cleared => {
+    const clears = ownsAutosave() || autosaveIsOff();
+    // Blocked: the workspace may be empty, but there is saved work that could not be read
+    const hasWork = sessionsHaveWork() || searchPins.length > 0 || (clears && autosaveBlocked);
+    if (hasWork && !confirm(`Start fresh? All images with their lines and points${clears ? ', the pins and the saved copy in this browser' : ' and the pins'} are removed. Settings stay. This cannot be undone.`)) return;
+    (clears ? autosaveClearStore() : Promise.resolve(true)).then(cleared => {
         clearMeasure();
         if (street.open) setStreetOpen(false);
         searchPins.forEach(p => p.marker.remove());
@@ -4378,8 +4228,7 @@ function startFresh() {
         clearTimeout(viewHashTimer);
         setAddress(location.pathname + location.search);   // no view in the address
         startIdleSpin(true);
-        if (!cleared) showToast('The workspace is empty, but ' + CLEAR_FAILED_NOTE);
-        else showToast(autosaveOwner ? 'Fresh start.' : 'Fresh start. The saved copy belongs to the other open TracePoint tab.', 'success');
+        if (!cleared) showToast(CLEAR_FAILED_NOTE);
     });
 }
 
@@ -4387,7 +4236,10 @@ function startFresh() {
    Leaving or hiding the tab writes what is still pending. */
 window.addEventListener('mouseup', scheduleAutosave);
 window.addEventListener('keyup',   scheduleAutosave);
-document.addEventListener('visibilitychange', () => { if (document.hidden && autosaveTimer) autosaveWrite(); });
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkOtherTabs();   // a page the browser had frozen missed the event
+    else if (autosaveTimer) autosaveWrite();
+});
 window.addEventListener('pagehide', () => { if (autosaveTimer) autosaveWrite(); });
 
 /* ============================================================
@@ -6325,8 +6177,7 @@ updateAdjustUI();      // tools greyed out until a photo is loaded
 showKeyLayout();       // help card keys, guide and tooltips of the saved key layout
 /* Nothing restored and the address points at no spot: the world, framed for the projection, and the
    globe starts to spin */
-autosaveRestored = autosaveRestore();
-autosaveRestored.then(() => {
+autosaveRestore().then(() => {
     if (!startedWithView && !sessionsHaveWork()) goHome();
     startIdleSpin();
 });
