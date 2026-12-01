@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.16.0
+## v2.15.3
 
 - **Simpler autosave, one tab at a time:** a new tab takes over the saved work and covers the one before. **Use here** reloads that tab with the latest saved work. The question which version to keep is gone
 - **Autosave off** still holds in every tab; **On** now saves the work in that tab only
