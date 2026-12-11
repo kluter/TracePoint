@@ -110,9 +110,9 @@ Current version: **v2.15.3**. All releases are listed in [CHANGELOG.md](CHANGELO
 | List | Section | Stars |
 |---|---|---|
 | [jivoi/awesome-osint](https://github.com/jivoi/awesome-osint) | Image Analysis | ![Stars](https://img.shields.io/github/stars/jivoi/awesome-osint?style=flat&label=) |
+| [cipher387/osint_stuff_tool_collection](https://github.com/cipher387/osint_stuff_tool_collection) | Other tools | ![Stars](https://img.shields.io/github/stars/cipher387/osint_stuff_tool_collection?style=flat&label=) |
 | [Astrosp/Awesome-OSINT-List](https://github.com/Astrosp/Awesome-OSINT-List) | GEO | ![Stars](https://img.shields.io/github/stars/Astrosp/Awesome-OSINT-List?style=flat&label=) |
 | [The-Osint-Toolbox/Geolocation-OSINT](https://github.com/The-Osint-Toolbox/Geolocation-OSINT) | Geolocation | ![Stars](https://img.shields.io/github/stars/The-Osint-Toolbox/Geolocation-OSINT?style=flat&label=) |
-| [cipher387/osint_stuff_tool_collection](https://github.com/cipher387/osint_stuff_tool_collection) | Other tools | ![Stars](https://img.shields.io/github/stars/cipher387/osint_stuff_tool_collection?style=flat&label=) |
 
 ### Press
 
