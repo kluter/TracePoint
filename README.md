@@ -112,6 +112,7 @@ Current version: **v2.15.3**. All releases are listed in [CHANGELOG.md](CHANGELO
 | [jivoi/awesome-osint](https://github.com/jivoi/awesome-osint) | Image Analysis |
 | [Astrosp/Awesome-OSINT-List](https://github.com/Astrosp/Awesome-OSINT-List) | GEO |
 | [The-Osint-Toolbox/Geolocation-OSINT](https://github.com/The-Osint-Toolbox/Geolocation-OSINT) | Geolocation |
+| [cipher387/osint_stuff_tool_collection](https://github.com/cipher387/osint_stuff_tool_collection) | Other tools |
 
 ### Press
 
