@@ -1281,7 +1281,7 @@ body.pane-resizing #street-view { pointer-events: none; }
     height: 34px; padding: 0 10px; font-size: 12px;   /* as in ShadowFinder Web */
     background: #1a1a1a; border: 1px solid #333; border-radius: 4px; color: #666;
 }
-.projection-switch button:hover:not(.active) { background: #222; color: #aaa; }
+.projection-switch button:hover:not(.active):not(:disabled) { background: #222; color: #aaa; }
 .projection-switch button.active { background: #2a2000; border-color: #ffdc32; color: #ffdc32; font-weight: 600; }
 /* Space behind the globe: a dark sky with a starfield (painted in script.js), as in ShadowFinder Web */
 #map-container.space {
@@ -1312,3 +1312,47 @@ body.pane-resizing #street-view { pointer-events: none; }
 .modal-actions .modal-info { margin-right: auto; gap: 7px; height: 30px; padding: 0 8px 0 4px; border-radius: 4px; font-size: 12px; }
 .modal-actions .modal-info svg { width: 20px; height: 20px; }
 .modal-actions .modal-info:hover { background: #2a2a2a; }
+
+/* ---- GOOGLE 3D: a second map box next to the basemap dropdown, with its own small menu ---- */
+.google-key-wrap { position: relative; display: flex; flex-shrink: 0; }
+/* One box, two buttons: the name opens the map, the key in front of it opens the key box. Yellow key: Google accepts it */
+.google-key-wrap { align-items: center; box-sizing: border-box; height: 34px; padding-left: 4px; border: 1px solid #3a3a3a; border-radius: 4px; background: #1e1e1e; box-shadow: 0 2px 6px #0006; }
+.google-key-wrap:has(> button:hover) { border-color: #555; }
+.google-key-wrap:has(> [aria-expanded="true"]) { border-color: #ffdc32; }
+#btn-google-3d, #btn-google-3d:hover { height: 100%; padding: 0 12px 0 4px; border: 0; background: none; box-shadow: none; }
+#btn-google-key { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 4px; background: none; color: #999; transition: background 0.15s, color 0.15s; }
+#btn-google-key:hover, #btn-google-key[aria-expanded="true"] { background: #ffffff14; color: #fff; }
+#btn-google-key.key-works { color: #ffdc32; }
+/* A yellow line marks the map in use; the name of the other one steps back */
+.basemap-wrap.map-in-use .basemap-btn, .panel-header .google-key-wrap.map-in-use { border-bottom-color: #ffdc32; box-shadow: inset 0 -1px #ffdc32, 0 2px 6px #0006; }
+.basemap-wrap:not(.map-in-use) .basemap-btn:not(:hover), .google-key-wrap:not(.map-in-use) .basemap-btn:not(:hover) { color: #999; }
+.projection-switch button:disabled { opacity: 0.4; cursor: default; }
+.google-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; z-index: 6; }   /* over the map and its buttons */
+.google-frame[hidden] { display: none; }
+.google-on .maplibregl-canvas-container, .google-on .maplibregl-popup { visibility: hidden; }
+.google-on .maplibregl-marker { animation: none !important; }
+.basemap-wrap { flex-shrink: 1; min-width: 70px; }   /* gives way on a narrow map side */
+.basemap-btn { max-width: 100%; }
+.layer-burger:disabled { opacity: 0.35; cursor: default; }
+.google-key-menu { left: 0; right: auto; width: 320px; box-sizing: border-box; padding: 14px; }
+.google-key-menu .modal-label { display: block; margin-bottom: 8px; }
+.google-key-menu p { margin: 12px 0 0; text-align: center; font-size: 11px; line-height: 1.5; color: #999; }
+.google-key-menu p a { color: #ccc; }
+.google-key-menu p a:hover { color: #ffdc32; }
+.google-key-menu #google-key-status { margin: 0 0 10px; color: #ddd; }
+#google-key-status:empty { display: none; }
+#btn-google-key-remove[hidden] { display: none; }
+/* Buttons and choices share two equal columns; a single button takes both */
+.google-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.google-pair[hidden] { display: none; }
+.google-pair button { height: 32px; padding: 0; justify-content: center; font-size: 12px; }
+.google-pair button[hidden] + button { grid-column: 1 / 3; }
+.google-options { margin-top: 14px; padding-top: 14px; border-top: 1px solid #2a2a2a; }
+.google-options .map-panel-select { width: 100%; height: 32px; font-size: 12px; }
+/* The key field, from briatlon's build: masked with CSS, so no browser offers to save it as a password */
+.google-key-field { position: relative; margin-bottom: 10px; }
+.google-key-field .modal-input { box-sizing: border-box; width: 100%; min-width: 0; height: 34px; margin: 0; padding-right: 38px; }
+#google-api-key[data-masked="true"]:not(:placeholder-shown) { -webkit-text-security: disc; text-security: disc; font-size: 10px; letter-spacing: 1px; }
+#btn-toggle-google-key { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: #aaa; }
+#btn-toggle-google-key:hover { background: #292929; color: #eee; }
+#btn-toggle-google-key[aria-pressed="true"] .key-eye-slash { display: none; }

@@ -6,7 +6,7 @@
     <meta name="author" content="Pawel Kluter">
     <!-- Only the bundled scripts may run. Map tiles and custom layers may come from any https server;
          blob: is for the dropped photo and MapLibre's worker. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https:; worker-src 'self' blob:; child-src blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' data: blob: https:; worker-src 'self' blob:; child-src blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <title>TracePoint</title>
     <meta name="description" content="Find where a photo was taken by intersecting lines of sight to known landmarks. Runs in your browser: no account, no uploads.">
     <meta property="og:type" content="website">
@@ -134,7 +134,7 @@
                 <input type="file" id="json-picker" accept=".json" style="display:none">
                 <div id="zoom-hint">
                     <span class="step-hint" id="image-hint"></span>
-                    <span class="hint-pill">v2.15.3</span>
+                    <span class="hint-pill">v2.16.0</span>
                 </div>
             </div>
         </div>
@@ -156,6 +156,42 @@
                         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="2.5,4.5 6,8 9.5,4.5"/></svg>
                     </button>
                     <div class="layer-menu basemap-menu" id="basemap-menu" style="display:none"></div>
+                </div>
+                <!-- Google's 3D map with the user's own key (GOOGLE 3D in script.js); the key field comes from briatlon's build -->
+                <div class="google-key-wrap" id="google-key-wrap">
+                    <button type="button" id="btn-google-key" title="Google Maps API key" aria-label="Google Maps API key" aria-haspopup="true" aria-expanded="false" aria-controls="google-key-menu">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3"/><path d="m16 7 3 3"/></svg>
+                    </button>
+                    <button type="button" id="btn-google-3d" class="basemap-btn"><span>Google Maps 3D</span></button>
+                    <div class="layer-menu google-key-menu" id="google-key-menu" style="display:none">
+                        <form id="google-key-form" autocomplete="off">
+                            <label class="modal-label" for="google-api-key">Google Maps API key</label>
+                            <div class="google-key-field">
+                                <input class="modal-input" id="google-api-key" name="google-maps-key" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-masked="true" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="Paste your API key">
+                                <button id="btn-toggle-google-key" type="button" aria-label="Show API key" title="Show API key" aria-pressed="false" aria-controls="google-api-key"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="key-eye-slash" d="m3 3 18 18"/></svg></button>
+                            </div>
+                            <p id="google-key-status" role="status" aria-live="polite"></p>
+                            <div class="google-pair">
+                                <button type="button" id="btn-google-key-remove" hidden>Remove key</button>
+                                <button type="submit" id="btn-google-key-save" class="btn-primary" disabled>Save and open</button>
+                            </div>
+                            <p>Saved in this browser only, never exported.<br>Google sees what you look at.</p>
+                            <p><a href="https://developers.google.com/maps/documentation/javascript/demo-key" target="_blank" rel="noopener noreferrer">No key? Try a Google Demo Key</a></p>
+                        </form>
+                        <div class="google-pair google-options" id="google-options" hidden>
+                            <label><span class="modal-label">Detail</span>
+                                <select class="map-panel-select" id="google-detail" title="How much memory Google’s map may use. A change loads the map again">
+                                    <option value="">Automatic</option>
+                                    <option value="2048">Maximum · 2 GB</option>
+                                    <option value="1024">High · 1 GB</option>
+                                    <option value="512">Light · 512 MB</option>
+                                </select>
+                            </label>
+                            <label><span class="modal-label">Language</span>
+                                <select class="map-panel-select" id="google-language" title="Place names and Google’s own buttons. A change loads the map again"></select>
+                            </label>
+                        </div>
+                    </div>
                 </div>
                 <div class="projection-switch" id="projection-switch" role="group" aria-label="Map projection">
                     <button type="button" data-projection="globe" title="Show the map as a globe">Globe</button>
@@ -226,6 +262,7 @@
                     <li><b>Place 2 points:</b> click the line twice, then both spots on the map</li>
                     <li><b>Fine-tune:</b> drag a point, or its marker on the map</li>
                     <li><b>Repeat:</b> two rays cross at the camera; a third adds an ellipse</li>
+                    <li><b>Google Maps 3D</b> (optional): place points on roofs and towers, with your own key</li>
                 </ol>
                 <div class="help-shortcuts">
                     <div class="help-shortcuts-head">

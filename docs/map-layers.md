@@ -9,7 +9,7 @@ Click the basemap name in the map header to switch layers:
 - **Maps:** OpenStreetMap, Esri Streets, Esri Topo, Esri Dark Gray
 - **Custom:** the [layers you add](#custom-map-layers)
 
-3D terrain and buildings are described in the [controls](controls.md#map).
+3D terrain, buildings and [Google Maps 3D](controls.md#google-maps-3d) are described in the [controls](controls.md#map).
 
 ### Esri Wayback
 
