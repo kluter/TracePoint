@@ -89,7 +89,7 @@ For the best result, use a photo taken with the camera held level and lines spre
 - **Your photos never leave your machine.** Check it yourself in DevTools → Network.
 - **Map data comes from outside servers.** Their requests reveal which area you are looking at, including lookups of imagery dates with Esri Wayback. Use a VPN or Tor if that matters.
 - **Street-level imagery** sends the position you look up, only while its panel is open.
-- **Google Maps 3D** runs [Google's own code](docs/privacy.md#google-maps-3d-runs-googles-own-code), only with your own key and only once you open it.
+- **If you use Google Maps 3D, Google knows** what you are looking at. It runs [Google's own code](docs/privacy.md#google-maps-3d-runs-googles-own-code), only with your own key and only once you open it.
 - **Autosave** keeps your work in this browser only. Switch it off in the ☰ menu for sensitive material. Saved work and exported files are not encrypted.
 - **Imported files cannot run code.** TracePoint is plain, unminified JavaScript with two bundled libraries ([MapLibre GL JS](https://maplibre.org/), [exifr](https://github.com/MikeKovarik/exifr)) and no CDN, apart from Google Maps 3D.
 

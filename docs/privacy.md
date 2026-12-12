@@ -44,15 +44,15 @@ Apart from its own files, TracePoint only contacts the servers below, and only w
 
 ## Google Maps 3D runs Google's own code
 
-Every other map only delivers pictures and data. Google Maps 3D is a program that Google delivers and runs in your browser. Nothing is loaded from Google for it until you save a key and open it.
+**If you use Google Maps 3D, assume Google knows what you are looking at, and who you are.** For sensitive material, use the other maps.
+
+The other maps only deliver pictures and data. Google Maps 3D is a program by Google that runs in your browser. Nothing is loaded from Google for it until you save a key and open it.
 
 - **What Google gets:** your key, your IP address, the address of the TracePoint page and the area you look at. Requests made with a key can be linked to the Google account it belongs to.
 - **What TracePoint hands to Google's code:** your rays, map points and ellipses, the estimated and the EXIF position, and pins, so it can draw them. Whether any of that is sent to Google is up to Google's code. The photo and its other metadata are not handed over.
 - **It runs on its own page**, `google3d.html`, inside TracePoint. Google's looser security rules apply only there. That page has the same web address as TracePoint, so the browser does not fully wall it off: Google's code could technically reach your work and settings.
 - **A reload reopens it** if you were using it. Pick a basemap first to start without Google.
 - **Your key** is stored as plain text in this browser and never exported. **Remove key** deletes it and closes the map.
-
-For sensitive material, use the other maps.
 
 ## What stays in the browser
 
