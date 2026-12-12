@@ -101,7 +101,7 @@ Every request, every stored value and all caveats are listed in **[docs/privacy.
 
 ## Changelog
 
-Current version: **v2.15.3**. All releases are listed in [CHANGELOG.md](CHANGELOG.md).
+Current version: **v2.16.0**. All releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

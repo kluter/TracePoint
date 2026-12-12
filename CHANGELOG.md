@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.16.0
+
+- **Google Maps 3D** with your own key, next to the basemap: Google's 3D cities in the same view as the normal map. See `docs/controls.md`
+- Rays, points, the error ellipse, the estimated and the EXIF position and pins are drawn there too
+- Place and move points on it, also on roofs and towers; they keep the height you clicked
+- Detail and language of Google's map can be set in the key box
+- Privacy: the key stays in this browser and nothing loads from Google Maps 3D until you open it. Once you do, Google sees what you look at. See `docs/privacy.md`
+
+Based on briatlon's Google 3D view.
+
 ## v2.15.3
 
 - **Simpler autosave, one tab at a time:** a new tab takes over the saved work and covers the one before. **Use here** reloads that tab with the latest saved work. The question which version to keep is gone
