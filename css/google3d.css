@@ -1,0 +1,8 @@
+html, body { height: 100%; margin: 0; overflow: hidden; background: #111; }
+gmp-map-3d { display: block; width: 100%; height: 100%; }
+#note {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+    max-width: 80%; padding: 8px 12px; border-radius: 4px; text-align: center; pointer-events: none;
+    background: #111c; color: #bbb; font: 12px/1.4 system-ui, sans-serif;
+}
+#note[hidden] { display: none; }

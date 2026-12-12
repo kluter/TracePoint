@@ -1361,7 +1361,7 @@ function buildLayerSwitcher() {
     const close = () => { menu.style.display = 'none'; };
     btn.onclick = () => {
         menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
-        if (menu.style.display !== 'none') { hideHelp(); closeBasemapMenu(); closeGisMenu(); }   // only one of them is open
+        if (menu.style.display !== 'none') { hideHelp(); closeBasemapMenu(); closeGoogleKeyMenu(); closeGisMenu(); }   // only one of them is open
     };
     map.on('click', close);
     document.addEventListener('click', (e) => { if (!wrap.contains(e.target) && e.target.isConnected) close(); });
@@ -1385,6 +1385,7 @@ basemapBtn.onclick = () => {
     layerList.style.display = 'block';
     basemapBtn.setAttribute('aria-expanded', 'true');
     hideHelp();
+    closeGoogleKeyMenu();
     closeGisMenu();
     if (layerMenu) layerMenu.style.display = 'none';
 };
@@ -1418,7 +1419,7 @@ function renderLayerMenu() {
         focusable(item);
         if (set.id === activeTileSetId) { item.classList.add('active'); item.setAttribute('aria-current', 'true'); }
         item.onclick = (e) => {
-            setTileSet(set.id); renderLayerMenu(); closeBasemapMenu();
+            closeGoogle(); setTileSet(set.id); renderLayerMenu(); closeBasemapMenu();
             // Picked with the keyboard (no mouse click count): focus goes back to the button, not lost.
             // A mouse pick leaves focus alone, so Space keeps panning the photo.
             if (e.detail === 0) basemapBtn.focus();
@@ -2206,6 +2207,7 @@ function leavePoints() {
    and from F, the point pills and the step guide. */
 function startMapPoint(lIdx, pIdx) {
     clearMeasure();   // the next map click belongs to the point, not to a measurement
+    if (google3d.open) showToast(GOOGLE_NO_POINTS);
     if (state.selectedPoint?.lineIndex !== lIdx) leavePoints();
     state.activeLineIndex = lIdx;
     state.mode = 'map-point';
@@ -2282,12 +2284,13 @@ btnHorizon.onclick = () => {
    Runs before every other key handler (capture on window). */
 window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    const open = [layerMenu, layerList, adjustCard, ctxMenu, gisUi.menu,
+    const open = [layerMenu, layerList, googleUi.menu, adjustCard, ctxMenu, gisUi.menu,
                   document.getElementById('session-menu'), document.getElementById('exif-card')]
         .filter(node => node && node.style.display !== 'none');
     if (!open.length) return;
     if (layerMenu) layerMenu.style.display = 'none';
     closeBasemapMenu();
+    closeGoogleKeyMenu();
     closeGisMenu();
     adjustCard.style.display = 'none';
     hideCtxMenu();
@@ -2758,6 +2761,7 @@ function showHelp(isDemo = false) {
     document.getElementById('help-card').style.display = 'block';
     if (layerMenu) layerMenu.style.display = 'none';   // the map panel would sit behind the card
     closeBasemapMenu();
+    closeGoogleKeyMenu();
     document.getElementById('help-demo-note').style.display = isDemo ? 'block' : 'none';
 }
 
@@ -3832,7 +3836,7 @@ gisUi.button.addEventListener('click', () => {
     renderGisMenu();
     gisUi.menu.style.display = 'block';
     gisUi.button.setAttribute('aria-expanded', 'true');
-    hideHelp(); closeBasemapMenu();
+    hideHelp(); closeBasemapMenu(); closeGoogleKeyMenu();
     if (layerMenu) layerMenu.style.display = 'none';
 });
 document.addEventListener('click', (e) => { if (!gisUi.wrap.contains(e.target) && e.target.isConnected) closeGisMenu(); });
@@ -5199,6 +5203,7 @@ function drawMeasure() {
 }
 
 function startMeasure(first = null) {
+    if (google3d.open) return showToast('Measuring doesn’t work on Google Maps 3D yet: switch to the normal map.');
     // A point waiting for its map click stops waiting: the next click is the measurement's
     if (state.mode === 'map-point') {
         state.mode = state.activeLineIndex !== -1 ? 'drag-line' : 'idle';
@@ -5274,11 +5279,15 @@ map.addControl({
 })();
 
 function syncProjectionSwitch() {
-    document.querySelectorAll('#projection-switch button').forEach(b => {
-        const on = b.dataset.projection === projection;
+    document.querySelectorAll('#projection-switch [data-projection]').forEach(b => {
+        const on = !google3d.open && b.dataset.projection === projection;
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', String(on));
+        b.disabled = google3d.open;   // Google's map has one shape: a globe
     });
+    document.getElementById('basemap-wrap').classList.toggle('map-in-use', !google3d.open);   // the yellow line
+    googleUi.wrap.classList.toggle('map-in-use', google3d.open);
+    googleUi.button.setAttribute('aria-pressed', String(google3d.open));
     mapBox.classList.toggle('space', projection === 'globe');   // the stars; the spin button shows only here
 }
 
@@ -5341,10 +5350,9 @@ function setProjection(type) {
     };
     if (mapReady) apply(); else map.once('load', apply);
 }
-document.querySelectorAll('#projection-switch button').forEach(b => {
+document.querySelectorAll('#projection-switch [data-projection]').forEach(b => {
     b.addEventListener('click', () => { setProjection(b.dataset.projection); b.blur(); });   // Space keeps panning the photo
 });
-syncProjectionSwitch();
 
 /* ---- SPIN ----
    The globe turns slowly eastward, as the Earth does: seen with north up the surface drifts left to
@@ -5530,6 +5538,289 @@ btnPaneCollapse.addEventListener('click', () => {
     btnPaneCollapse.setAttribute('aria-label', label);
     btnPaneCollapse.blur();   // focus stays out of the way of the keyboard shortcuts
 });
+
+/* ============================================================
+   GOOGLE 3D – Google's photorealistic 3D map, with the user's own key
+   Google's engine runs on a page of its own (google3d.html) in a frame over the map, so its scripts and the
+   looser rules they need stay out of TracePoint. Nothing is loaded from Google before the button is clicked.
+   The normal map stays underneath and follows along: the address, autosave, search and keys all work on
+   its view. After briatlon's Google 3D view.
+   ============================================================ */
+
+/* ---- KEY ---- The key stays in this browser: never exported or autosaved. The key field is briatlon's. */
+const GOOGLE_KEY_KEY = 'tp-google-api-key';
+let googleKey = prefGet(GOOGLE_KEY_KEY) || '';
+
+const googleUi = {
+    button:  document.getElementById('btn-google-3d'),
+    keyBtn:  document.getElementById('btn-google-key'),
+    wrap:    document.getElementById('google-key-wrap'),
+    menu:    document.getElementById('google-key-menu'),
+    form:    document.getElementById('google-key-form'),
+    input:   document.getElementById('google-api-key'),
+    eye:     document.getElementById('btn-toggle-google-key'),
+    status:  document.getElementById('google-key-status'),
+    remove:  document.getElementById('btn-google-key-remove'),
+    save:    document.getElementById('btn-google-key-save')
+};
+
+function setGoogleKeyVisible(visible) {
+    const label = visible ? 'Hide API key' : 'Show API key';
+    googleUi.input.dataset.masked = String(!visible);
+    googleUi.eye.setAttribute('aria-pressed', String(visible));
+    googleUi.eye.setAttribute('aria-label', label);
+    googleUi.eye.title = label;
+}
+
+function updateGoogleKeyUi() {
+    googleUi.button.title = googleKey ? 'Google’s photorealistic 3D map. Click again for the normal map' : 'Google’s photorealistic 3D map: needs your own Google Maps API key';
+    googleUi.wrap.classList.toggle('has-key', !!googleKey);
+    googleUi.keyBtn.hidden = googleUi.remove.hidden = !googleKey;
+    googleUi.save.disabled = !googleUi.input.value.trim();
+}
+
+function closeGoogleKeyMenu() {
+    googleUi.menu.style.display = 'none';
+    googleUi.keyBtn.setAttribute('aria-expanded', 'false');
+    setGoogleKeyVisible(false);
+}
+
+function openGoogleKeyMenu(message = '') {
+    googleUi.input.value = googleKey;
+    googleUi.status.textContent = message;
+    updateGoogleKeyUi();
+    document.getElementById('google-view').hidden = !google3d.open;
+    googleUi.menu.style.display = 'block';
+    googleUi.keyBtn.setAttribute('aria-expanded', 'true');
+    // On a narrow map side the box moves left, so it stays inside the window
+    const room = document.getElementById('map-panel').getBoundingClientRect().right - googleUi.wrap.getBoundingClientRect().left;
+    googleUi.menu.style.left = Math.min(0, room - googleUi.menu.offsetWidth - 8) + 'px';
+    hideHelp();
+    closeBasemapMenu();
+    closeGisMenu();
+    if (layerMenu) layerMenu.style.display = 'none';
+    if (message || !googleKey) googleUi.input.focus();
+}
+
+googleUi.keyBtn.onclick = () => {
+    if (googleUi.menu.style.display !== 'none') closeGoogleKeyMenu(); else openGoogleKeyMenu();
+};
+document.getElementById('btn-google-north').onclick = () => map.easeTo({ bearing: 0 });
+document.getElementById('btn-google-top').onclick   = () => map.easeTo({ pitch: 0 });
+googleUi.eye.onclick = () => setGoogleKeyVisible(googleUi.input.dataset.masked === 'true');
+googleUi.input.oninput = () => { googleUi.status.textContent = ''; updateGoogleKeyUi(); };
+googleUi.form.onsubmit = (e) => {
+    e.preventDefault();
+    const key = googleUi.input.value.trim();
+    if (!key) return;
+    if (key !== googleKey) dropGoogle();   // an open page still runs on the old key
+    googleKey = key;
+    prefSet(GOOGLE_KEY_KEY, key);
+    if (prefGet(GOOGLE_KEY_KEY) !== key) showToast('The browser blocks storage for this page: the key works until you close it.');
+    updateGoogleKeyUi();
+    closeGoogleKeyMenu();
+    openGoogle();
+};
+googleUi.remove.onclick = () => {
+    dropGoogle();
+    prefRemove(GOOGLE_KEY_KEY);
+    googleKey = '';
+    updateGoogleKeyUi();
+    closeGoogleKeyMenu();
+    showToast('Google Maps API key removed.', 'success');
+};
+// On press, not on click: selecting the key with the mouse may end outside the box
+document.addEventListener('pointerdown', (e) => { if (!googleUi.wrap.contains(e.target)) closeGoogleKeyMenu(); }, true);
+updateGoogleKeyUi();
+
+/* ---- VIEW ---- */
+const google3d = {
+    open: false,
+    frame: null,       // kept when the normal map comes back: reopening is instant and costs no new request
+    camera: null,      // where the user moved Google's map, not yet passed on to the normal map
+    altitude: 0,       // height of the ground in the middle of the view, metres above sea level
+    ground: null,      // the lookup of that height
+    synced: '',        // the normal map's view that Google's map already shows
+    applying: false,
+    timer: null
+};
+const GOOGLE_ERRORS = {
+    InvalidKeyMapError: 'Google does not know this key. Check that it is complete.',
+    ExpiredKeyMapError: 'Google does not accept this key: it has expired, or it is too new (try again in a few minutes).',
+    RefererNotAllowedMapError: 'This key does not allow this website. Add it to the key’s website restrictions at Google.',
+    ApiNotActivatedMapError: 'The Maps JavaScript API is not switched on for this key.',
+    ApiTargetBlockedMapError: 'This key does not allow the Maps JavaScript API.',
+    BillingNotEnabledMapError: 'Google asks for a billing account for this key.',
+    AuthFailure: 'Google does not accept this key.'
+};
+
+/* Zoom and distance for the same scale in the middle of the view. MapLibre's zoom counts 512 px tiles. */
+const googleFov = () => Math.max(5, Math.min(80, mapSettings.fov));
+function googleScale(lat) {
+    const metresPerPixel = 2 * Math.PI * 6378137 * Math.cos(lat * DEG) / 512;   // at zoom 0
+    return metresPerPixel * Math.max(1, map.getContainer().clientHeight) / (2 * Math.tan(googleFov() / 2 * DEG));
+}
+
+function googleCamera() {
+    const v = getMapView();
+    return {
+        lat: v.center.lat, lng: ((v.center.lng + 540) % 360 + 360) % 360 - 180, altitude: google3d.altitude,
+        range: Math.max(20, Math.min(63710000, googleScale(v.center.lat) / 2 ** v.zoom)),
+        tilt: v.pitch, heading: ((v.bearing % 360) + 360) % 360, fov: googleFov()
+    };
+}
+
+function googleViewKey() {
+    const v = getMapView();
+    return [v.center.lat.toFixed(6), v.center.lng.toFixed(6), v.zoom.toFixed(3), v.bearing.toFixed(2), v.pitch.toFixed(2), googleFov()].join();
+}
+
+function googlePost(msg) { google3d.frame?.contentWindow?.postMessage(msg, location.origin); }
+
+/* Google measures heights from sea level: without the height of the ground, its camera would end up inside
+   a mountain. Read from one elevation tile (about 30 m per pixel); far out, or without an answer, 0. */
+async function groundHeight({ lat, lng }, zoom) {
+    if (zoom < 9 || Math.abs(lat) > 85) return 0;
+    const n = 2 ** 12, s = Math.sin(lat * DEG);
+    const x = (((lng + 180) / 360 % 1) + 1) % 1 * n, y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+    try {
+        const url = ELEVATION_SOURCES[mapSettings.elevation].source.tiles[0]
+            .replace('{z}', 12).replace('{x}', Math.floor(x)).replace('{y}', Math.floor(y));
+        const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+        if (!res.ok) return 0;
+        const img = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+        const c = document.createElement('canvas');
+        c.width = c.height = 1;
+        const g = c.getContext('2d');
+        g.drawImage(img, -Math.floor(x % 1 * img.width), -Math.floor(y % 1 * img.height));
+        const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
+        return Math.max(-450, Math.min(9000, r * 256 + gr + b / 256 - 32768));
+    } catch (err) { return 0; }
+}
+
+function googleLookUpGround() {
+    const v = getMapView();
+    const look = google3d.ground = groundHeight(v.center, v.zoom).then(h => {
+        if (google3d.ground === look) google3d.altitude = h;
+    });
+    return look;
+}
+
+/* The normal map moved by itself (search, keys, another image): Google's map follows */
+function googleFollow(e) {
+    if (!google3d.open || google3d.applying || e?.spin || googleViewKey() === google3d.synced) return;
+    clearTimeout(google3d.timer);
+    google3d.camera = null;
+    google3d.synced = '';
+    googlePost({ type: 'camera', camera: googleCamera() });
+    if (e?.type === 'move') return;
+    const key = googleViewKey();
+    googleLookUpGround().then(() => {
+        if (!google3d.open || googleViewKey() !== key || google3d.camera) return;   // moved on meanwhile
+        googlePost({ type: 'camera', camera: googleCamera() });
+        google3d.synced = key;
+    });
+}
+map.on('move', googleFollow);
+map.on('moveend', googleFollow);
+
+/* The user moved Google's map: the normal map follows once it rests, so it does not load tiles for every step */
+function googleApply() {
+    clearTimeout(google3d.timer);
+    const c = google3d.camera;
+    if (!c) return;
+    google3d.camera = null;
+    google3d.altitude = c.altitude;
+    google3d.applying = true;
+    map.jumpTo({ center: [c.lng, c.lat], zoom: Math.max(0, Math.log2(googleScale(c.lat) / c.range)), bearing: c.heading, pitch: Math.min(c.tilt, map.getMaxPitch()) });
+    google3d.applying = false;
+    google3d.synced = googleViewKey();
+}
+
+function openGoogle() {
+    if (!googleKey) return openGoogleKeyMenu();
+    if (google3d.open) return;
+    stopSpin();
+    clearMeasure();
+    closeGisMenu();
+    if (layerMenu) layerMenu.style.display = 'none';
+    map.stop();
+    google3d.open = true;
+    if (google3d.frame) {
+        google3d.frame.hidden = false;
+        googleFollow();   // does nothing if the view is still the same
+    } else {
+        googleLookUpGround();
+        google3d.frame = el('iframe', 'google-frame', map.getContainer());
+        google3d.frame.title = 'Google Maps 3D';
+        google3d.frame.src = 'google3d.html';
+    }
+    googleSync();
+    if (state.mode === 'map-point') showToast(GOOGLE_NO_POINTS);
+}
+
+function closeGoogle() {
+    if (!google3d.open) return;
+    googleApply();
+    google3d.open = false;
+    google3d.frame.hidden = true;
+    googleSync();
+}
+
+/* Throws Google's page away: for another key, or after an error. The next click starts a new one. */
+function dropGoogle() {
+    closeGoogle();
+    google3d.frame?.remove();
+    google3d.frame = null;
+    google3d.synced = '';
+}
+
+const GOOGLE_NO_POINTS = 'Points can’t be placed on Google Maps 3D yet: switch to the normal map.';
+function googleSync() {
+    syncProjectionSwitch();
+    const panelBtn = document.querySelector('#layer-switcher-wrap .layer-burger');
+    if (panelBtn) panelBtn.disabled = google3d.open;   // its settings are the normal map's
+}
+
+googleUi.button.addEventListener('click', () => {
+    if (google3d.open) closeGoogle(); else openGoogle();
+    googleUi.button.blur();   // Space keeps panning the photo
+    if (googleUi.menu.style.display !== 'none') googleUi.input.focus();   // no key yet: the box asks for one
+});
+
+window.addEventListener('message', (e) => {
+    const { frame } = google3d;
+    if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+    const msg = e.data;
+    if (msg.type === 'hello') {
+        google3d.ground.then(() => {
+            googlePost({ type: 'init', key: googleKey, camera: googleCamera() });
+            google3d.synced = googleViewKey();
+        });
+    } else if (msg.type === 'camera' && google3d.open) {
+        google3d.camera = msg.camera;
+        clearTimeout(google3d.timer);
+        google3d.timer = setTimeout(googleApply, 300);
+    } else if (msg.type === 'press') {
+        // A press in the frame does not reach this page: open menus close as for a press on the map
+        frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        frame.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    } else if (msg.type === 'release') {
+        frame.blur();
+        window.focus();
+    } else if (msg.type === 'error') {
+        const wasOpen = google3d.open;
+        dropGoogle();
+        if (!wasOpen) return;
+        if (GOOGLE_ERRORS[msg.code]) openGoogleKeyMenu(GOOGLE_ERRORS[msg.code]);
+        else showToast(msg.code === 'OverQuotaMapError' ? 'Your Google key has reached its daily limit. It works again tomorrow.'
+            : msg.code === 'Crashed' ? 'Google Maps 3D stopped. Click Google Maps 3D to start it again.'
+            : msg.code === 'LoadFailed' ? 'Google Maps 3D could not be loaded. Check your connection, or an ad blocker.'
+            : `Google Maps 3D could not be loaded (${msg.code}).`);
+    }
+});
+
+syncProjectionSwitch();
 
 /* ============================================================
    STREET-LEVEL IMAGERY – a panel above the map (button in the map bar)
