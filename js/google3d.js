@@ -1,10 +1,13 @@
 /* ============================================================
    GOOGLE 3D – the page inside the frame (google3d.html)
    Loads Google's 3D map with the user's key and swaps messages with TracePoint (GOOGLE 3D in script.js):
-   in:  { type: 'init', key, camera, items, language, memory }, { type: 'camera', camera }, { type: 'work', items }
-   out: { type: 'hello' }, { type: 'camera', camera }, { type: 'ready' }, { type: 'press' }, { type: 'release' }, { type: 'error', code }
+   in:  { type: 'init', key, camera, items, placing, language, memory }, { type: 'camera', camera }, { type: 'work', items, placing }
+   out: { type: 'hello' }, { type: 'camera', camera }, { type: 'ready' }, { type: 'click', lat, lng, altitude },
+        { type: 'point', line, point }, { type: 'hover', x, y, inside }, { type: 'popup', kind, session }, { type: 'copy', text }, { type: 'press' }, { type: 'release' }, { type: 'error', code }
    camera = { lat, lng, altitude, range, tilt, heading, fov }: the point in the middle of the view, its height
    above sea level and the distance to it, in metres; angles in degrees.
+   placing = the next click places a point; click = where the map was hit, roofs included; point = a point's
+   marker was clicked; hover = the mouse while a point waits for its click.
    language = '' for the browser's; memory = what the map may use in MB, 0 for Google's choice.
    items = everything to draw, see googleWork() in script.js.
    Loading, the camera, the mouse gestures and the rays along the ground build on briatlon's Google 3D view.
@@ -12,7 +15,7 @@
 (() => {
     const note = document.getElementById('note');
     const post = (msg) => parent.postMessage(msg, location.origin);
-    let map3d = null, lib = null, camera = null, items = [], started = false, failed = false;
+    let map3d = null, lib = null, camera = null, items = [], placing = false, started = false, failed = false;
 
     function fail(code) {
         if (failed) return;
@@ -71,7 +74,12 @@
             note.hidden = true;
         });
         ['center', 'range', 'tilt', 'heading'].forEach(n => map3d.addEventListener(`gmp-${n}change`, scheduleReport));
-        map3d.addEventListener('gmp-click', (e) => e.preventDefault());   // no place cards: they move the camera
+        map3d.addEventListener('gmp-click', (e) => {
+            e.preventDefault();   // no place cards: they move the camera
+            const p = e.position;
+            if (!placing || !p || performance.now() < quietUntil) return;
+            post({ type: 'click', lat: p.lat, lng: p.lng, altitude: p.altitude });
+        });
         document.body.append(map3d);
         draw();
     }
@@ -108,22 +116,29 @@
     const drawn = new Map();   // item as text → its element on the map
     const at = ([lng, lat], altitude = 0) => ({ lat, lng: ((lng + 540) % 360 + 360) % 360 - 180, altitude });
 
-    /* A ray 2 m above the ground with a point every 100 m, so it follows hills and valleys between its ends */
-    function groundPath(path) {
-        const metres = path.slice(1).map(([lng, lat], i) => Math.hypot(lat - path[i][1], (lng - path[i][0]) * Math.cos(lat * Math.PI / 180)) * 111320);
-        const step = Math.max(100, metres.reduce((a, b) => a + b, 0) / 2000);
+    /* A ray 2 m above the ground, so it follows hills and valleys. Google has to fit every point of it to its
+       terrain, so they are dense only where it matters: every 100 m around the placed points and the estimated
+       position, farther apart with the distance from them (4 % of it). */
+    const metresBetween = (a, b) => Math.hypot(b[1] - a[1], (b[0] - a[0]) * Math.cos((a[1] + b[1]) / 2 * Math.PI / 180)) * 111320;
+    function groundPath(path, near) {
         const out = [at(path[0], 2)];
-        metres.forEach((m, i) => {
-            const [a, b] = [path[i], path[i + 1]], n = Math.max(1, Math.ceil(m / step));
-            for (let k = 1; k <= n; k++) out.push(at([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], 2));
+        path.slice(1).forEach((b, i) => {
+            const a = path[i], length = metresBetween(a, b);
+            for (let done = 0; ;) {
+                const here = [a[0] + (b[0] - a[0]) * done / length, a[1] + (b[1] - a[1]) * done / length];
+                done += Math.max(100, 0.04 * (Math.min(...near.map(p => metresBetween(here, p))) - 500));
+                if (!(done < length)) break;
+                out.push(at([a[0] + (b[0] - a[0]) * done / length, a[1] + (b[1] - a[1]) * done / length], 2));
+            }
+            out.push(at(b, 2));
         });
         return out;
     }
 
     function build(item) {
         if (item.kind === 'ray') return new lib.Polyline3DElement({
-            path: groundPath(item.path), altitudeMode: 'RELATIVE_TO_GROUND', geodesic: true, drawsOccludedSegments: true,
-            strokeColor: item.colour, strokeWidth: 4, outerColor: '#111', outerWidth: 0.4
+            path: groundPath(item.path, item.near), altitudeMode: 'RELATIVE_TO_GROUND', geodesic: true, drawsOccludedSegments: true,
+            strokeColor: item.colour, strokeWidth: 3   // Google has no dashed lines
         });
         if (item.kind === 'ellipse') return new lib.Polygon3DElement({
             path: item.path.map(p => at(p)), altitudeMode: 'CLAMP_TO_GROUND', geodesic: true, drawsOccludedSegments: true,
@@ -131,26 +146,42 @@
         });
         // Own dots instead of Google's pins: centred on the spot, as on the normal map
         const marker = new lib.MarkerElement({
-            position: at([item.lng, item.lat]), altitudeMode: 'CLAMP_TO_GROUND', anchorLeft: '-50%', anchorTop: '-50%'
+            position: at([item.lng, item.lat], item.altitude), altitudeMode: item.altitude === undefined ? 'CLAMP_TO_GROUND' : 'ABSOLUTE', anchorLeft: '-50%', anchorTop: '-50%'
         });
         const dot = document.createElement('div');
         dot.className = `mark ${item.kind}${item.selected ? ' selected' : ''}${item.fixed ? ' fixed' : ''}`;
         if (item.colour) dot.style.color = item.colour;
+        if (item.kind === 'point' && !item.fixed) {
+            dot.title = `L${item.line + 1} P${item.point + 1}: click to move`;
+            dot.dataset.line = item.line;
+            dot.dataset.point = item.point;
+        }
         if (item.kind === 'pin') dot.textContent = item.text;
         if (item.title) {
-            const label = document.createElement('div');
-            const title = document.createElement('b');
-            label.className = 'mark-label';
-            title.textContent = item.title;
-            label.append(title, item.text);
-            dot.append(label);
+            dot.dataset.popup = item.kind;
+            dot.dataset.session = item.session;
         }
+        if (item.open) dot.append(popup(item));
         marker.append(dot);
         return marker;
     }
 
+    /* The box with the coordinates, as on the normal map (coordPopup in script.js) */
+    function popup({ kind, title, text }) {
+        const box = document.createElement('div');
+        box.className = `popup ${kind}`;
+        box.innerHTML = '<div class="popup-title"></div><button type="button" class="popup-close" aria-label="Close">×</button>' +
+            '<div class="popup-body"><span></span><button type="button" class="popup-copy" title="Copy coordinates">' +
+            '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+            '<rect x="5" y="5" width="9" height="9" rx="1"/><path d="M2 11V2h9"/></svg></button></div>';
+        box.querySelector('.popup-title').textContent = title;
+        box.querySelector('span').textContent = text;
+        return box;
+    }
+
     /* Only what changed is drawn again */
     function draw() {
+        document.body.classList.toggle('placing', placing);
         if (!map3d) return;
         const now = new Set(items.map(item => JSON.stringify(item)));
         drawn.forEach((element, id) => { if (!now.has(id)) { element.remove(); drawn.delete(id); } });
@@ -164,16 +195,25 @@
 
     /* ---- MOUSE ----
        Right-drag and Ctrl+drag turn and tilt, as on TracePoint's own map (0.4° and 0.5° per pixel) */
-    let drag = null;
+    let drag = null, dotPress = null, quietUntil = 0;
     const take = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
     window.addEventListener('pointerdown', (e) => {
         post({ type: 'press' });   // closes open menus
+        const dot = !placing && e.button === 0 && !e.ctrlKey && e.target.closest?.('.mark[data-line]');
+        if (!placing && e.button === 0 && e.target.closest?.('[data-popup]')) return take(e);   // the click below
+        if (dot) {
+            dotPress = { id: e.pointerId, x: e.clientX, y: e.clientY, line: +dot.dataset.line, point: +dot.dataset.point };
+            return take(e);
+        }
         if (!map3d || e.pointerType === 'touch' || !(e.button === 2 || (e.button === 0 && e.ctrlKey))) return;
         drag = { id: e.pointerId, x: e.clientX, y: e.clientY, heading: map3d.heading || 0, tilt: map3d.tilt || 0 };
         document.documentElement.setPointerCapture(e.pointerId);   // keeps going outside the frame
         take(e);
     }, true);
+    const hover = (e, inside) => { if (placing) post({ type: 'hover', x: e.clientX, y: e.clientY, inside }); };
+    document.documentElement.addEventListener('pointerleave', (e) => hover(e, false));
     window.addEventListener('pointermove', (e) => {
+        hover(e, true);
         if (!drag || e.pointerId !== drag.id) return;
         map3d.heading = (((drag.heading + (e.clientX - drag.x) * 0.4) % 360) + 360) % 360;
         map3d.tilt = Math.max(0, Math.min(90, drag.tilt - (e.clientY - drag.y) * 0.5));
@@ -181,17 +221,33 @@
     }, true);
     const endDrag = (e) => {
         if (drag && e.pointerId === drag.id) { drag = null; take(e); }
+        if (dotPress && e.pointerId === dotPress.id) {
+            const { x, y, line, point } = dotPress;
+            dotPress = null;
+            quietUntil = performance.now() + 300;   // this click is not the point's new spot yet
+            if (e.type === 'pointerup' && Math.hypot(e.clientX - x, e.clientY - y) < 6) post({ type: 'point', line, point });
+            take(e);
+        }
         post({ type: 'release' });   // the keyboard goes back to TracePoint: its keys and Ctrl+V keep working
     };
     window.addEventListener('pointerup', endDrag, true);
     window.addEventListener('pointercancel', endDrag, true);
+    // The ring and the × open and close the box with the coordinates
+    window.addEventListener('click', (e) => {
+        const mark = !placing && e.target.closest?.('[data-popup]');
+        if (!mark) return;
+        take(e);
+        const inBox = e.target.closest('.popup');
+        if (e.target.closest('.popup-copy')) post({ type: 'copy', text: inBox.querySelector('span').textContent });
+        else if (!inBox || e.target.closest('.popup-close')) post({ type: 'popup', kind: mark.dataset.popup, session: +mark.dataset.session });
+    }, true);
     window.addEventListener('contextmenu', (e) => e.preventDefault(), true);
 
     window.addEventListener('message', (e) => {
         if (e.source !== parent || e.origin !== location.origin) return;
-        if (e.data.type === 'init' && !started) { camera = e.data.camera; items = e.data.items; start(e.data); }
+        if (e.data.type === 'init' && !started) { camera = e.data.camera; items = e.data.items; placing = e.data.placing; draw(); start(e.data); }
         if (e.data.type === 'camera') setCamera(e.data.camera);
-        if (e.data.type === 'work') { items = e.data.items; draw(); }
+        if (e.data.type === 'work') { items = e.data.items; placing = e.data.placing; draw(); }
     });
     if (parent !== window) post({ type: 'hello' });
 })();

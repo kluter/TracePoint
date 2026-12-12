@@ -187,7 +187,7 @@ const HISTORY_LIMIT = 100;
 function historySnap(s) {
     const lines = s.lines.map(l => ({
         x: l.x, colour: l.colour || null, source: l.source || null, pristine: !!l.pristine,
-        points: l.points.map(p => ({ y: p.y, geo: p.geo ? { lat: p.geo.lat, lng: p.geo.lng } : null }))
+        points: l.points.map(p => ({ y: p.y, geo: p.geo ? { ...p.geo } : null }))
     }));
     // The "grab me" glow is not an edit: it is restored with a step but never makes one
     return { lines, key: JSON.stringify(lines, (k, v) => (k === 'pristine' ? undefined : v)) };
@@ -2208,7 +2208,6 @@ function leavePoints() {
    and from F, the point pills and the step guide. */
 function startMapPoint(lIdx, pIdx) {
     clearMeasure();   // the next map click belongs to the point, not to a measurement
-    if (google3d.open) showToast(GOOGLE_NO_POINTS);
     if (state.selectedPoint?.lineIndex !== lIdx) leavePoints();
     state.activeLineIndex = lIdx;
     state.mode = 'map-point';
@@ -3853,10 +3852,12 @@ const HEX_COLOUR = /^#[0-9a-f]{6}$/i;   // the only colour form a session file m
 
 /* A map position from a file: plain numbers in range, nothing else carried over. Longitude may run
    past ±180 on purpose: MapLibre does not wrap a click on the next world copy, and a ray across the
-   antimeridian only stays straight with its points unwrapped. */
+   antimeridian only stays straight with its points unwrapped. altitude: metres above sea level, only for a
+   point placed on Google Maps 3D. */
 function cleanGeo(g) {
     if (!g || !finite(g.lat) || !finite(g.lng) || Math.abs(g.lat) > 90 || Math.abs(g.lng) > 360) return null;
-    return { lat: g.lat, lng: g.lng };
+    const high = finite(g.altitude) && Math.abs(g.altitude) < 10000;
+    return { lat: g.lat, lng: g.lng, ...(high && { altitude: g.altitude }) };
 }
 
 function applySessionData(list, keepView = false) {
@@ -4607,12 +4608,14 @@ canvas.addEventListener('click', (e) => {
 });
 
 /* Copy coordinates button inside intersection popup */
-document.getElementById('map-container').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-action="copy-coords"]');
-    if (!btn) return;
-    navigator.clipboard.writeText(btn.dataset.coords)
+function copyCoords(text) {
+    navigator.clipboard.writeText(text)
         .then(() => showToast('Coordinates copied.', 'success'))
         .catch(() => showToast('Could not copy to clipboard.'));
+}
+document.getElementById('map-container').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action="copy-coords"]');
+    if (btn) copyCoords(btn.dataset.coords);
 });
 
 /* ============================================================
@@ -4744,13 +4747,18 @@ document.addEventListener('mousedown', (e) => { if (!ctxMenu.contains(e.target) 
    ============================================================ */
 map.on('click', (e) => {
     if (measure.active) { measureClick(e.lngLat); return; }   // a map click never both measures and places
-    if (state.mode !== 'map-point' || !state.mapPointTarget) return;
     if (e.originalEvent?.target?.closest?.('.geo-point')) return;   // clicking an existing marker never places a point
+    placePoint({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+});
+
+/* Puts the waiting point on this spot and moves on to the next one. Also for clicks on Google Maps 3D. */
+function placePoint(geo) {
+    if (state.mode !== 'map-point' || !state.mapPointTarget) return;
     const { lineIndex, pointIndex } = state.mapPointTarget;
     const line = sess().lines[lineIndex];
     if (!line || !line.points[pointIndex]) return;
 
-    line.points[pointIndex].geo = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+    line.points[pointIndex].geo = geo;
 
     rebuildMapForLine(lineIndex);
     recomputeIntersection();
@@ -4764,7 +4772,7 @@ map.on('click', (e) => {
     }
 
     render(); updateUI();
-});
+}
 
 /* ============================================================
    MAP OBJECTS – markers & rays
@@ -5428,7 +5436,7 @@ function stopSpin() {
 
 /* fresh: from Start fresh, where a link the page was opened with no longer counts */
 function startIdleSpin(fresh = false) {
-    if (projection !== 'globe' || (startedWithView && !fresh) || sessionsHaveWork() || isSpinning() ||
+    if (google3d.open || projection !== 'globe' || (startedWithView && !fresh) || sessionsHaveWork() || isSpinning() ||
         matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     SPIN_STOP_EVENTS.forEach(t => document.addEventListener(t, onIdleInput, { capture: true, passive: true }));
     runSpin();
@@ -5547,7 +5555,7 @@ btnPaneCollapse.addEventListener('click', () => {
 /* ============================================================
    GOOGLE 3D – Google's photorealistic 3D map, with the user's own key
    Google's engine runs on a page of its own (google3d.html) in a frame over the map, so its scripts and the
-   looser rules they need stay out of TracePoint. Nothing is loaded from Google before the button is clicked.
+   looser rules they need stay out of TracePoint. Nothing is loaded from Google before the button is clicked; after that, a reload comes back to it.
    The normal map stays underneath and follows along: the address, autosave, search and keys all work on
    its view. After briatlon's Google 3D view.
    ============================================================ */
@@ -5555,6 +5563,7 @@ btnPaneCollapse.addEventListener('click', () => {
 /* ---- KEY ---- The key stays in this browser: never exported or autosaved. The key field is briatlon's. */
 const GOOGLE_KEY_KEY = 'tp-google-api-key';
 let googleKey = prefGet(GOOGLE_KEY_KEY) || '';
+const GOOGLE_OPEN_KEY   = 'tp-google-open';        // Google's map was in use: a reload comes back to it
 const GOOGLE_KEY_OK_KEY = 'tp-google-key-works';   // Google has shown its map with this key
 let googleKeyWorks = prefGet(GOOGLE_KEY_OK_KEY) === '1';
 
@@ -5661,7 +5670,8 @@ const google3d = {
     synced: '',        // the normal map's view that Google's map already shows
     applying: false,
     timer: null,
-    drawFrame: 0
+    drawFrame: 0,
+    resting: new Set()   // the normal map's layers that are switched off meanwhile
 };
 const GOOGLE_ERRORS = {
     InvalidKeyMapError: 'Google does not know this key. Check that it is complete.',
@@ -5762,18 +5772,20 @@ function googleWork() {
     const items = [];
     const mark = (kind, p, more) => items.push({ kind, lat: p.lat, lng: p.lng, ...more });
     sessions.forEach((s, sIdx) => {
-        const active = s === sess(), sel = active ? state.selectedPoint : null;
+        const active = s === sess(), sel = active ? state.selectedPoint : null, spot = s.mapObjects.intersectionLatLng;
         if (s.mapObjects.ellipseRing) items.push({ kind: 'ellipse', path: s.mapObjects.ellipseRing });
         s.lines.forEach((line, lIdx) => {
             const colour = line.colour || lineColour(lIdx, sIdx), path = rayCoords(line);
-            if (path) items.push({ kind: 'ray', path, colour });
+            if (path) items.push({ kind: 'ray', path, colour, near: line.points.map(p => p.geo).concat(spot).filter(Boolean).map(p => [p.lng, p.lat]) });
             line.points.forEach((pt, pIdx) => pt.geo && mark('point', pt.geo, {
-                colour, fixed: !active, selected: !!sel && sel.lineIndex === lIdx && sel.pointIndex === pIdx
+                line: lIdx, point: pIdx, altitude: pt.geo.altitude, colour, fixed: !active, selected: !!sel && sel.lineIndex === lIdx && sel.pointIndex === pIdx
             }));
         });
-        const gps = s.exifGpsMarker?.getLngLat(), spot = s.mapObjects.intersectionLatLng;
-        if (gps)  mark('exif', gps, { title: 'EXIF GPS Position', text: fmtCoords(gps.wrap()) });
-        if (spot) mark('estimate', spot, { title: 'Estimated Position', text: fmtCoords(new maplibregl.LngLat(spot.lng, spot.lat).wrap()) });
+        // The boxes with the coordinates are open here if they are open on the normal map
+        const box = (marker) => ({ session: sIdx, open: !!marker?.getPopup()?.isOpen() });
+        const gps = s.exifGpsMarker?.getLngLat();
+        if (gps)  mark('exif', gps, { title: 'EXIF GPS Position', text: fmtCoords(gps.wrap()), ...box(s.exifGpsMarker) });
+        if (spot) mark('estimate', spot, { title: 'Estimated Position', text: fmtCoords(new maplibregl.LngLat(spot.lng, spot.lat).wrap()), ...box(s.mapObjects.intersectionMarker) });
     });
     searchPins.forEach((p, i) => mark('pin', p, { text: String(i + 1) }));
     return items;
@@ -5782,10 +5794,28 @@ function googleDraw() {
     if (!google3d.open || google3d.drawFrame) return;
     google3d.drawFrame = requestAnimationFrame(() => {   // several changes in a row: drawn once
         google3d.drawFrame = 0;
-        if (google3d.open) googlePost({ type: 'work', items: googleWork() });
+        if (google3d.open) googlePost({ type: 'work', items: googleWork(), placing: state.mode === 'map-point' });
     });
 }
 map.on('tp-work', googleDraw);
+
+/* The normal map still keeps the view, but shows and loads nothing while Google's map covers it: its tiles
+   and redraws made Google's map stutter. google-on (css) hides its markers. */
+function googleRestNormalMap() {
+    map.getContainer().classList.toggle('google-on', google3d.open);
+    if (!mapReady) return;   // run again from the load handler below
+    if (google3d.open) {
+        map.getStyle().layers.forEach(({ id }) => {
+            if (map.getLayoutProperty(id, 'visibility') === 'none') return;
+            map.setLayoutProperty(id, 'visibility', 'none');
+            google3d.resting.add(id);
+        });
+    } else {
+        google3d.resting.forEach(id => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible'); });
+        google3d.resting.clear();
+    }
+}
+map.on('load', () => { if (google3d.open) googleRestNormalMap(); });
 
 /* ---- OPTIONS ---- in the key box. Google reads detail and language only when its map starts: a change starts
    it again. The choice and the languages are briatlon's. */
@@ -5815,6 +5845,7 @@ function openGoogle() {
     if (layerMenu) layerMenu.style.display = 'none';
     map.stop();
     google3d.open = true;
+    prefSet(GOOGLE_OPEN_KEY, '1');
     if (google3d.frame) {
         google3d.frame.hidden = false;
         googleFollow();   // does nothing if the view is still the same
@@ -5826,13 +5857,13 @@ function openGoogle() {
         google3d.frame.src = 'google3d.html';
     }
     googleSync();
-    if (state.mode === 'map-point') showToast(GOOGLE_NO_POINTS);
 }
 
 function closeGoogle() {
     if (!google3d.open) return;
     googleApply();
     google3d.open = false;
+    prefRemove(GOOGLE_OPEN_KEY);
     google3d.frame.hidden = true;
     googleSync();
 }
@@ -5845,9 +5876,9 @@ function dropGoogle() {
     google3d.synced = '';
 }
 
-const GOOGLE_NO_POINTS = 'Points can’t be placed on Google Maps 3D yet: switch to the normal map.';
 function googleSync() {
     syncProjectionSwitch();
+    googleRestNormalMap();
     const panelBtn = document.querySelector('#layer-switcher-wrap .layer-burger');
     if (panelBtn) panelBtn.disabled = google3d.open;   // its settings are the normal map's
 }
@@ -5865,7 +5896,7 @@ window.addEventListener('message', (e) => {
     const msg = e.data;
     if (msg.type === 'hello') {
         google3d.ground.then(() => {
-            googlePost({ type: 'init', key: googleKey, camera: googleCamera(), items: googleWork(), language: googleUi.language.value, memory: +googleUi.detail.value });
+            googlePost({ type: 'init', key: googleKey, camera: googleCamera(), items: googleWork(), placing: state.mode === 'map-point', language: googleUi.language.value, memory: +googleUi.detail.value });
             google3d.synced = googleViewKey();
         });
     } else if (msg.type === 'camera' && google3d.open) {
@@ -5874,6 +5905,21 @@ window.addEventListener('message', (e) => {
         google3d.timer = setTimeout(googleApply, 300);
     } else if (msg.type === 'ready') {
         setGoogleKeyWorks(true);
+    } else if (msg.type === 'click' && google3d.open) {
+        googleApply();   // the view may jump to the new position from here
+        placePoint({ lat: msg.lat, lng: msg.lng, ...(finite(msg.altitude) && { altitude: msg.altitude }) });
+    } else if (msg.type === 'point' && google3d.open && state.mode !== 'horizon' && sess().lines[msg.line]?.points[msg.point]) {
+        startMapPoint(msg.line, msg.point);   // Google's markers can't be dragged: the next click is the point's new spot
+    } else if (msg.type === 'popup' && google3d.open) {
+        const s = sessions[msg.session];
+        (msg.kind === 'exif' ? s?.exifGpsMarker : s?.mapObjects.intersectionMarker)?.togglePopup();
+        googleDraw();
+    } else if (msg.type === 'copy' && google3d.open) {
+        copyCoords(msg.text);
+    } else if (msg.type === 'hover' && google3d.open) {
+        const a = frame.getBoundingClientRect(), b = mapBox.getBoundingClientRect();
+        Object.assign(placingMouse, { x: msg.x + a.left - b.left, y: msg.y + a.top - b.top, inside: msg.inside });
+        updatePlacingTag();
     } else if (msg.type === 'press') {
         // A press in the frame does not reach this page: open menus close as for a press on the map
         frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -6544,5 +6590,6 @@ showKeyLayout();       // help card keys, guide and tooltips of the saved key la
    globe starts to spin */
 autosaveRestore().then(() => {
     if (!startedWithView && !sessionsHaveWork()) goHome();
+    if (googleKey && prefGet(GOOGLE_OPEN_KEY)) openGoogle();
     startIdleSpin();
 });
