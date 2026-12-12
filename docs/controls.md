@@ -36,6 +36,18 @@ A pasted photo has no EXIF data, because the clipboard only holds the pixels. Dr
 | Right-click menu | Copy the coordinates, measure, open street-level imagery, or open the spot in Google Maps, Street View, Google Earth, OpenStreetMap, Apple Maps, Lookmap, Bing Maps, Mapillary, Yandex Maps or Baidu Maps. Nothing is sent to them until you click |
 | Share or bookmark a view | Copy the URL: `#lat,lon,zoom`, plus `,bearing,pitch` if the map is turned or tilted. It never holds your lines, points or image |
 
+### Google Maps 3D
+
+Google's 3D cities, next to the basemap in the map header. It needs your own key for Google's Maps JavaScript API: click the button, paste the key and choose **Save and open**. The box links to Google's demo key.
+
+- **Place points** as on the normal map, also on roofs and towers: the point keeps the height you clicked.
+- **Move a point** by clicking it, then its new spot. Markers can't be dragged here.
+- **Turn and tilt** with Ctrl + drag or right-click drag.
+- **The key symbol** opens the box again: change or remove the key, and set **Detail** and **Language**. Pick a lower detail if the map is slow.
+- **Back to the normal map:** pick a basemap.
+
+Terrain, buildings, measuring, the right-click menu and street-level markers work on the normal map only. What Google gets is in [Security & Privacy](privacy.md#google-maps-3d-runs-googles-own-code).
+
 ### Street-level imagery
 
 Open it with the panorama button in the map bar, or right-click → **Street-level imagery here**. **Panoramax** needs no key; **Mapillary** needs your own free client token.
