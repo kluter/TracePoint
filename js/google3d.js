@@ -1,16 +1,18 @@
 /* ============================================================
    GOOGLE 3D – the page inside the frame (google3d.html)
    Loads Google's 3D map with the user's key and swaps messages with TracePoint (GOOGLE 3D in script.js):
-   in:  { type: 'init', key, camera }, { type: 'camera', camera }
-   out: { type: 'hello' }, { type: 'camera', camera }, { type: 'press' }, { type: 'release' }, { type: 'error', code }
+   in:  { type: 'init', key, camera, items, language, memory }, { type: 'camera', camera }, { type: 'work', items }
+   out: { type: 'hello' }, { type: 'camera', camera }, { type: 'ready' }, { type: 'press' }, { type: 'release' }, { type: 'error', code }
    camera = { lat, lng, altitude, range, tilt, heading, fov }: the point in the middle of the view, its height
    above sea level and the distance to it, in metres; angles in degrees.
-   Loading, the camera and the mouse gestures build on briatlon's Google 3D view.
+   language = '' for the browser's; memory = what the map may use in MB, 0 for Google's choice.
+   items = everything to draw, see googleWork() in script.js.
+   Loading, the camera, the mouse gestures and the rays along the ground build on briatlon's Google 3D view.
    ============================================================ */
 (() => {
     const note = document.getElementById('note');
     const post = (msg) => parent.postMessage(msg, location.origin);
-    let map3d = null, camera = null, started = false, failed = false;
+    let map3d = null, lib = null, camera = null, items = [], started = false, failed = false;
 
     function fail(code) {
         if (failed) return;
@@ -35,27 +37,28 @@
     window.addEventListener('error', (e) => onCrash(e.error));
     window.addEventListener('unhandledrejection', (e) => onCrash(e.reason));
 
-    function loadGoogle(key) {
+    function loadGoogle(key, language) {
         return new Promise((resolve, reject) => {
             const script = document.createElement('script');
             const timer = setTimeout(reject, 30000);
             window.googleReady = () => { clearTimeout(timer); resolve(); };
             script.onerror = reject;
             script.src = 'https://maps.googleapis.com/maps/api/js?' +
-                new URLSearchParams({ key, v: 'weekly', loading: 'async', callback: 'googleReady' });
+                new URLSearchParams({ key, v: 'weekly', loading: 'async', callback: 'googleReady', ...(language && { language }) });
             document.head.append(script);
         });
     }
 
-    async function start(key) {
+    async function start({ key, language, memory }) {
         started = true;
         const slow = setTimeout(() => { note.textContent = 'Still loading. If Google does not accept the key, it can take half a minute to say so.'; }, 12000);
         try {
-            await loadGoogle(key);
-            const { Map3DElement } = await google.maps.importLibrary('maps3d');
-            map3d = new Map3DElement({
+            await loadGoogle(key, language);
+            lib = await google.maps.importLibrary('maps3d');
+            map3d = new lib.Map3DElement({
                 ...toGoogle(camera), mode: 'HYBRID', gestureHandling: 'GREEDY',   // a map in a frame would want Ctrl for the wheel
-                description: 'Google Maps 3D'
+                description: 'Google Maps 3D',
+                ...(memory && { maxMemoryMegabytes: memory, qualityMode: memory > 512 ? 'FIDELITY' : 'PERFORMANCE' })   // read only once, here
             });
         } catch (err) {
             return fail('LoadFailed');
@@ -64,11 +67,13 @@
         map3d.addEventListener('gmp-steadychange', (e) => {
             if (!e.isSteady) return;
             clearTimeout(slow);
+            if (!note.hidden) post({ type: 'ready' });
             note.hidden = true;
         });
         ['center', 'range', 'tilt', 'heading'].forEach(n => map3d.addEventListener(`gmp-${n}change`, scheduleReport));
         map3d.addEventListener('gmp-click', (e) => e.preventDefault());   // no place cards: they move the camera
         document.body.append(map3d);
+        draw();
     }
 
     /* ---- CAMERA ---- */
@@ -99,6 +104,64 @@
         post({ type: 'camera', camera });
     }
 
+    /* ---- WORK ---- */
+    const drawn = new Map();   // item as text → its element on the map
+    const at = ([lng, lat], altitude = 0) => ({ lat, lng: ((lng + 540) % 360 + 360) % 360 - 180, altitude });
+
+    /* A ray 2 m above the ground with a point every 100 m, so it follows hills and valleys between its ends */
+    function groundPath(path) {
+        const metres = path.slice(1).map(([lng, lat], i) => Math.hypot(lat - path[i][1], (lng - path[i][0]) * Math.cos(lat * Math.PI / 180)) * 111320);
+        const step = Math.max(100, metres.reduce((a, b) => a + b, 0) / 2000);
+        const out = [at(path[0], 2)];
+        metres.forEach((m, i) => {
+            const [a, b] = [path[i], path[i + 1]], n = Math.max(1, Math.ceil(m / step));
+            for (let k = 1; k <= n; k++) out.push(at([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], 2));
+        });
+        return out;
+    }
+
+    function build(item) {
+        if (item.kind === 'ray') return new lib.Polyline3DElement({
+            path: groundPath(item.path), altitudeMode: 'RELATIVE_TO_GROUND', geodesic: true, drawsOccludedSegments: true,
+            strokeColor: item.colour, strokeWidth: 4, outerColor: '#111', outerWidth: 0.4
+        });
+        if (item.kind === 'ellipse') return new lib.Polygon3DElement({
+            path: item.path.map(p => at(p)), altitudeMode: 'CLAMP_TO_GROUND', geodesic: true, drawsOccludedSegments: true,
+            strokeColor: '#ffdc32', strokeWidth: 2, fillColor: '#ffdc3226'
+        });
+        // Own dots instead of Google's pins: centred on the spot, as on the normal map
+        const marker = new lib.MarkerElement({
+            position: at([item.lng, item.lat]), altitudeMode: 'CLAMP_TO_GROUND', anchorLeft: '-50%', anchorTop: '-50%'
+        });
+        const dot = document.createElement('div');
+        dot.className = `mark ${item.kind}${item.selected ? ' selected' : ''}${item.fixed ? ' fixed' : ''}`;
+        if (item.colour) dot.style.color = item.colour;
+        if (item.kind === 'pin') dot.textContent = item.text;
+        if (item.title) {
+            const label = document.createElement('div');
+            const title = document.createElement('b');
+            label.className = 'mark-label';
+            title.textContent = item.title;
+            label.append(title, item.text);
+            dot.append(label);
+        }
+        marker.append(dot);
+        return marker;
+    }
+
+    /* Only what changed is drawn again */
+    function draw() {
+        if (!map3d) return;
+        const now = new Set(items.map(item => JSON.stringify(item)));
+        drawn.forEach((element, id) => { if (!now.has(id)) { element.remove(); drawn.delete(id); } });
+        now.forEach(id => {
+            if (drawn.has(id)) return;
+            const element = build(JSON.parse(id));
+            map3d.append(element);
+            drawn.set(id, element);
+        });
+    }
+
     /* ---- MOUSE ----
        Right-drag and Ctrl+drag turn and tilt, as on TracePoint's own map (0.4° and 0.5° per pixel) */
     let drag = null;
@@ -126,8 +189,9 @@
 
     window.addEventListener('message', (e) => {
         if (e.source !== parent || e.origin !== location.origin) return;
-        if (e.data.type === 'init' && !started) { camera = e.data.camera; start(e.data.key); }
+        if (e.data.type === 'init' && !started) { camera = e.data.camera; items = e.data.items; start(e.data); }
         if (e.data.type === 'camera') setCamera(e.data.camera);
+        if (e.data.type === 'work') { items = e.data.items; draw(); }
     });
     if (parent !== window) post({ type: 'hello' });
 })();

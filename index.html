@@ -159,32 +159,38 @@
                 </div>
                 <!-- Google's 3D map with the user's own key (GOOGLE 3D in script.js); the key field comes from briatlon's build -->
                 <div class="google-key-wrap" id="google-key-wrap">
-                    <button type="button" id="btn-google-3d" class="basemap-btn">
-                        <span>Google Maps 3D</span>
-                        <svg class="google-needs-key" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3"/><path d="m16 7 3 3"/></svg>
+                    <button type="button" id="btn-google-key" title="Google Maps API key" aria-label="Google Maps API key" aria-haspopup="true" aria-expanded="false" aria-controls="google-key-menu">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3"/><path d="m16 7 3 3"/></svg>
                     </button>
-                    <button type="button" id="btn-google-key" class="basemap-btn" title="Google Maps 3D: view and API key" aria-label="Google Maps 3D: view and API key" aria-haspopup="true" aria-expanded="false" aria-controls="google-key-menu" hidden>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3"/><path d="m16 7 3 3"/></svg>
-                    </button>
+                    <button type="button" id="btn-google-3d" class="basemap-btn"><span>Google Maps 3D</span></button>
                     <div class="layer-menu google-key-menu" id="google-key-menu" style="display:none">
-                        <div class="google-view" id="google-view" hidden>
-                            <button type="button" id="btn-google-north" title="Turn the map to north; the tilt stays">North up</button>
-                            <button type="button" id="btn-google-top" title="Look straight down; the bearing stays">Top down</button>
-                        </div>
                         <form id="google-key-form" autocomplete="off">
                             <label class="modal-label" for="google-api-key">Google Maps API key</label>
                             <div class="google-key-field">
                                 <input class="modal-input" id="google-api-key" name="google-maps-key" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-masked="true" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="Paste your API key">
                                 <button id="btn-toggle-google-key" type="button" aria-label="Show API key" title="Show API key" aria-pressed="false" aria-controls="google-api-key"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="key-eye-slash" d="m3 3 18 18"/></svg></button>
                             </div>
-                            <p>Saved in this browser only, never exported. Google gets it only when you open Google Maps 3D.</p>
-                            <p>No key? <a href="https://developers.google.com/maps/documentation/javascript/demo-key" target="_blank" rel="noopener noreferrer">Get a free demo key</a> (for testing, 100 requests a day)</p>
                             <p id="google-key-status" role="status" aria-live="polite"></p>
-                            <div class="modal-actions">
-                                <button type="button" id="btn-google-key-remove" hidden>Remove</button>
+                            <div class="google-pair">
+                                <button type="button" id="btn-google-key-remove" hidden>Remove key</button>
                                 <button type="submit" id="btn-google-key-save" class="btn-primary" disabled>Save and open</button>
                             </div>
+                            <p>Saved in this browser only, never exported.</p>
+                            <p>No key?<br><a href="https://developers.google.com/maps/documentation/javascript/demo-key" target="_blank" rel="noopener noreferrer">Try a Google Demo Key</a></p>
                         </form>
+                        <div class="google-pair google-options" id="google-options" hidden>
+                            <label><span class="modal-label">Detail</span>
+                                <select class="map-panel-select" id="google-detail" title="How much memory Google’s map may use. A change loads the map again">
+                                    <option value="">Automatic</option>
+                                    <option value="2048">Maximum · 2 GB</option>
+                                    <option value="1024">High · 1 GB</option>
+                                    <option value="512">Light · 512 MB</option>
+                                </select>
+                            </label>
+                            <label><span class="modal-label">Language</span>
+                                <select class="map-panel-select" id="google-language" title="Place names and Google’s own buttons. A change loads the map again"></select>
+                            </label>
+                        </div>
                     </div>
                 </div>
                 <div class="projection-switch" id="projection-switch" role="group" aria-label="Map projection">

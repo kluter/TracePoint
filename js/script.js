@@ -1841,6 +1841,7 @@ function renderSearchList() {
         clear.onclick = () => { searchPins.forEach(p => p.marker.remove()); searchPins = []; renderSearchList(); };
     }
     searchList.style.display = searchPins.length ? 'block' : 'none';
+    map.fire('tp-work');
 }
 
 /* A bad entry is cleared and the message takes the placeholder's place, in red, until the next keystroke */
@@ -3210,6 +3211,7 @@ function goToExifGps() {
     if (s.exifGpsMarker) {
         s.exifGpsMarker.remove();
         s.exifGpsMarker = null;
+        map.fire('tp-work');
         renderExifCard();
         return;
     }
@@ -3225,6 +3227,7 @@ function goToExifGps() {
 
     jumpTo({ lat, lng }, Math.max(map.getZoom(), 15));
     s.exifGpsMarker.togglePopup();
+    map.fire('tp-work');
     renderExifCard();
 }
 
@@ -4810,6 +4813,7 @@ function rayFeature(line, colour) {
 
 function rebuildWorkSource() {
     updateGisButton();       // the export follows the rays
+    map.fire('tp-work');     // so does Google Maps 3D
     if (!mapReady) return;   // run again from the map's load handler
     const features = [];
     sessions.forEach((s, sIdx) => {
@@ -4887,6 +4891,7 @@ function syncMarkerSelection() {
         m.getElement().classList.toggle('geo-point-selected',
             !!sel && +d.line === sel.lineIndex && +d.point === sel.pointIndex);
     }));
+    map.fire('tp-work');
 }
 
 /* ---- PLACING TAG ----
@@ -5550,6 +5555,8 @@ btnPaneCollapse.addEventListener('click', () => {
 /* ---- KEY ---- The key stays in this browser: never exported or autosaved. The key field is briatlon's. */
 const GOOGLE_KEY_KEY = 'tp-google-api-key';
 let googleKey = prefGet(GOOGLE_KEY_KEY) || '';
+const GOOGLE_KEY_OK_KEY = 'tp-google-key-works';   // Google has shown its map with this key
+let googleKeyWorks = prefGet(GOOGLE_KEY_OK_KEY) === '1';
 
 const googleUi = {
     button:  document.getElementById('btn-google-3d'),
@@ -5561,7 +5568,10 @@ const googleUi = {
     eye:     document.getElementById('btn-toggle-google-key'),
     status:  document.getElementById('google-key-status'),
     remove:  document.getElementById('btn-google-key-remove'),
-    save:    document.getElementById('btn-google-key-save')
+    save:    document.getElementById('btn-google-key-save'),
+    options: document.getElementById('google-options'),
+    detail:   document.getElementById('google-detail'),
+    language: document.getElementById('google-language')
 };
 
 function setGoogleKeyVisible(visible) {
@@ -5573,10 +5583,18 @@ function setGoogleKeyVisible(visible) {
 }
 
 function updateGoogleKeyUi() {
-    googleUi.button.title = googleKey ? 'Google’s photorealistic 3D map. Click again for the normal map' : 'Google’s photorealistic 3D map: needs your own Google Maps API key';
-    googleUi.wrap.classList.toggle('has-key', !!googleKey);
-    googleUi.keyBtn.hidden = googleUi.remove.hidden = !googleKey;
+    googleUi.button.title = googleKey ? 'Google’s photorealistic 3D map' : 'Google’s photorealistic 3D map: needs your own Google Maps API key';
+    googleUi.remove.hidden = googleUi.options.hidden = !googleKey;
+    const works = !!googleKey && googleKeyWorks;
+    googleUi.keyBtn.classList.toggle('key-works', works);
+    googleUi.keyBtn.title = works ? 'Google Maps API key: works' : googleKey ? 'Google Maps API key: not confirmed yet' : 'Enter your Google Maps API key';
     googleUi.save.disabled = !googleUi.input.value.trim();
+}
+
+function setGoogleKeyWorks(works) {
+    googleKeyWorks = works;
+    if (works) prefSet(GOOGLE_KEY_OK_KEY, '1'); else prefRemove(GOOGLE_KEY_OK_KEY);
+    updateGoogleKeyUi();
 }
 
 function closeGoogleKeyMenu() {
@@ -5589,7 +5607,6 @@ function openGoogleKeyMenu(message = '') {
     googleUi.input.value = googleKey;
     googleUi.status.textContent = message;
     updateGoogleKeyUi();
-    document.getElementById('google-view').hidden = !google3d.open;
     googleUi.menu.style.display = 'block';
     googleUi.keyBtn.setAttribute('aria-expanded', 'true');
     // On a narrow map side the box moves left, so it stays inside the window
@@ -5605,15 +5622,16 @@ function openGoogleKeyMenu(message = '') {
 googleUi.keyBtn.onclick = () => {
     if (googleUi.menu.style.display !== 'none') closeGoogleKeyMenu(); else openGoogleKeyMenu();
 };
-document.getElementById('btn-google-north').onclick = () => map.easeTo({ bearing: 0 });
-document.getElementById('btn-google-top').onclick   = () => map.easeTo({ pitch: 0 });
 googleUi.eye.onclick = () => setGoogleKeyVisible(googleUi.input.dataset.masked === 'true');
 googleUi.input.oninput = () => { googleUi.status.textContent = ''; updateGoogleKeyUi(); };
 googleUi.form.onsubmit = (e) => {
     e.preventDefault();
     const key = googleUi.input.value.trim();
     if (!key) return;
-    if (key !== googleKey) dropGoogle();   // an open page still runs on the old key
+    if (key !== googleKey) {
+        dropGoogle();   // an open page still runs on the old key
+        setGoogleKeyWorks(false);
+    }
     googleKey = key;
     prefSet(GOOGLE_KEY_KEY, key);
     if (prefGet(GOOGLE_KEY_KEY) !== key) showToast('The browser blocks storage for this page: the key works until you close it.');
@@ -5625,7 +5643,7 @@ googleUi.remove.onclick = () => {
     dropGoogle();
     prefRemove(GOOGLE_KEY_KEY);
     googleKey = '';
-    updateGoogleKeyUi();
+    setGoogleKeyWorks(false);
     closeGoogleKeyMenu();
     showToast('Google Maps API key removed.', 'success');
 };
@@ -5642,7 +5660,8 @@ const google3d = {
     ground: null,      // the lookup of that height
     synced: '',        // the normal map's view that Google's map already shows
     applying: false,
-    timer: null
+    timer: null,
+    drawFrame: 0
 };
 const GOOGLE_ERRORS = {
     InvalidKeyMapError: 'Google does not know this key. Check that it is complete.',
@@ -5737,6 +5756,56 @@ function googleApply() {
     google3d.synced = googleViewKey();
 }
 
+/* ---- WORK ---- Everything drawn on the normal map, for Google's map: rays, ellipses, points, the estimated
+   and the EXIF position, pins. Sent as a whole; the frame only redraws what changed. */
+function googleWork() {
+    const items = [];
+    const mark = (kind, p, more) => items.push({ kind, lat: p.lat, lng: p.lng, ...more });
+    sessions.forEach((s, sIdx) => {
+        const active = s === sess(), sel = active ? state.selectedPoint : null;
+        if (s.mapObjects.ellipseRing) items.push({ kind: 'ellipse', path: s.mapObjects.ellipseRing });
+        s.lines.forEach((line, lIdx) => {
+            const colour = line.colour || lineColour(lIdx, sIdx), path = rayCoords(line);
+            if (path) items.push({ kind: 'ray', path, colour });
+            line.points.forEach((pt, pIdx) => pt.geo && mark('point', pt.geo, {
+                colour, fixed: !active, selected: !!sel && sel.lineIndex === lIdx && sel.pointIndex === pIdx
+            }));
+        });
+        const gps = s.exifGpsMarker?.getLngLat(), spot = s.mapObjects.intersectionLatLng;
+        if (gps)  mark('exif', gps, { title: 'EXIF GPS Position', text: fmtCoords(gps.wrap()) });
+        if (spot) mark('estimate', spot, { title: 'Estimated Position', text: fmtCoords(new maplibregl.LngLat(spot.lng, spot.lat).wrap()) });
+    });
+    searchPins.forEach((p, i) => mark('pin', p, { text: String(i + 1) }));
+    return items;
+}
+function googleDraw() {
+    if (!google3d.open || google3d.drawFrame) return;
+    google3d.drawFrame = requestAnimationFrame(() => {   // several changes in a row: drawn once
+        google3d.drawFrame = 0;
+        if (google3d.open) googlePost({ type: 'work', items: googleWork() });
+    });
+}
+map.on('tp-work', googleDraw);
+
+/* ---- OPTIONS ---- in the key box. Google reads detail and language only when its map starts: a change starts
+   it again. The choice and the languages are briatlon's. */
+const GOOGLE_LANGUAGES = {
+    '': 'As in the browser', ar: 'Arabic', 'zh-CN': 'Chinese (China)', 'zh-TW': 'Chinese (Taiwan)', cs: 'Czech', da: 'Danish',
+    nl: 'Dutch', en: 'English', fi: 'Finnish', fr: 'French', de: 'German', el: 'Greek', it: 'Italian', ja: 'Japanese', ko: 'Korean',
+    no: 'Norwegian', pl: 'Polish', pt: 'Portuguese', ru: 'Russian', es: 'Spanish', sv: 'Swedish', tr: 'Turkish', uk: 'Ukrainian'
+};
+Object.entries(GOOGLE_LANGUAGES).forEach(([code, name]) => googleUi.language.add(new Option(name, code)));
+[[googleUi.detail, 'tp-google-detail'], [googleUi.language, 'tp-google-language']].forEach(([select, pref]) => {
+    select.value = prefGet(pref) || '';
+    if (select.selectedIndex < 0) select.value = '';
+    select.onchange = () => {
+        if (select.value) prefSet(pref, select.value); else prefRemove(pref);
+        const open = google3d.open;
+        dropGoogle();
+        if (open) openGoogle();
+    };
+});
+
 function openGoogle() {
     if (!googleKey) return openGoogleKeyMenu();
     if (google3d.open) return;
@@ -5749,6 +5818,7 @@ function openGoogle() {
     if (google3d.frame) {
         google3d.frame.hidden = false;
         googleFollow();   // does nothing if the view is still the same
+        googleDraw();
     } else {
         googleLookUpGround();
         google3d.frame = el('iframe', 'google-frame', map.getContainer());
@@ -5783,7 +5853,8 @@ function googleSync() {
 }
 
 googleUi.button.addEventListener('click', () => {
-    if (google3d.open) closeGoogle(); else openGoogle();
+    if (googleKey) closeGoogleKeyMenu();
+    openGoogle();   // back to the normal map: pick one from the basemap list
     googleUi.button.blur();   // Space keeps panning the photo
     if (googleUi.menu.style.display !== 'none') googleUi.input.focus();   // no key yet: the box asks for one
 });
@@ -5794,13 +5865,15 @@ window.addEventListener('message', (e) => {
     const msg = e.data;
     if (msg.type === 'hello') {
         google3d.ground.then(() => {
-            googlePost({ type: 'init', key: googleKey, camera: googleCamera() });
+            googlePost({ type: 'init', key: googleKey, camera: googleCamera(), items: googleWork(), language: googleUi.language.value, memory: +googleUi.detail.value });
             google3d.synced = googleViewKey();
         });
     } else if (msg.type === 'camera' && google3d.open) {
         google3d.camera = msg.camera;
         clearTimeout(google3d.timer);
         google3d.timer = setTimeout(googleApply, 300);
+    } else if (msg.type === 'ready') {
+        setGoogleKeyWorks(true);
     } else if (msg.type === 'press') {
         // A press in the frame does not reach this page: open menus close as for a press on the map
         frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -5811,6 +5884,7 @@ window.addEventListener('message', (e) => {
     } else if (msg.type === 'error') {
         const wasOpen = google3d.open;
         dropGoogle();
+        if (GOOGLE_ERRORS[msg.code]) setGoogleKeyWorks(false);
         if (!wasOpen) return;
         if (GOOGLE_ERRORS[msg.code]) openGoogleKeyMenu(GOOGLE_ERRORS[msg.code]);
         else showToast(msg.code === 'OverQuotaMapError' ? 'Your Google key has reached its daily limit. It works again tomorrow.'
