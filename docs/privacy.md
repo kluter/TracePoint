@@ -6,7 +6,7 @@ A polished interface is not the same as a safe one. This page explains exactly w
 
 Photos are processed in the browser, and no request carries image data. To verify, open **DevTools → Network** (`F12`) and load an image.
 
-Apart from its own files, TracePoint only contacts the servers below, and only while the feature is in use. The requests contain no photo, no session data and none of your lines or points, but most reveal **which area you are looking at**. Street-level imagery sends a position on purpose: a box around the spot you look up or walk from. Its panel is closed on every start. [Google Maps 3D](#google-maps-3d-runs-googles-own-code) is the exception: there, Google's code decides what it sends.
+Apart from its own files, TracePoint only contacts the servers below, and only while the feature is in use. The requests contain no photo, no session data and none of your lines or points, but most reveal **which area you are looking at**. Street-level imagery sends a position on purpose: a box around the spot you look up or walk from. Its panel is closed on every start. [Google Maps 3D and Street View](#google-maps-3d-and-street-view-run-googles-own-code) are the exception: there, Google's code decides what it sends.
 
 ```javascript
 // Basemaps: only the one you picked
@@ -34,25 +34,27 @@ Apart from its own files, TracePoint only contacts the servers below, and only w
 // GET https://api.panoramax.xyz/api/map/z/x/y.mvt                                  ← only with Coverage on
 // GET https://graph.mapillary.com/images?bbox=...  + the photo it names            ← with your token
 
-// Google Maps 3D: only with your own key, and only once you open it
+// Google Maps 3D and Street View: only with your own key, and only once you open them
 // GET https://maps.googleapis.com/maps/api/js?key=...                              ← Google's code, with your key
 //     https://*.googleapis.com, *.gstatic.com, *.google.com, ...                   ← whatever that code loads or sends
-// GET one tile from your elevation source                                          ← ground height, when you open it or jump to a place
+// GET one tile from your elevation source                                          ← ground height, when you open Google Maps 3D or jump to a place
 
 // No other requests.
 ```
 
-## Google Maps 3D runs Google's own code
+<a name="google-maps-3d-runs-googles-own-code"></a>
 
-**If you use Google Maps 3D, assume Google knows what you are looking at, and who you are.** For sensitive material, use the other maps.
+## Google Maps 3D and Street View run Google's own code
 
-The other maps only deliver pictures and data. Google Maps 3D is a program by Google that runs in your browser. Nothing is loaded from Google for it until you save a key and open it.
+**If you use Google Maps 3D or Google Street View, assume Google knows what you are looking at, and who you are.** For sensitive material, use the other maps and street-level sources.
 
-- **What Google gets:** your key, your IP address, the address of the TracePoint page and the area you look at. Requests made with a key can be linked to the Google account it belongs to.
-- **What TracePoint hands to Google's code:** your rays, map points and ellipses, the estimated and the EXIF position, and pins, so it can draw them. Whether any of that is sent to Google is up to Google's code. The photo and its other metadata are not handed over.
-- **It runs on its own page**, `google3d.html`, inside TracePoint. Google's looser security rules apply only there. That page has the same web address as TracePoint, so the browser does not fully wall it off: Google's code could technically reach your work and settings.
-- **A reload reopens it** if you were using it. Pick a basemap first to start without Google.
-- **Your key** is stored as plain text in this browser and never exported. **Remove key** deletes it and closes the map.
+Those only deliver pictures and data. Google Maps 3D and Google Street View are programs by Google that run in your browser. Nothing is loaded from Google for them until you save a key and open Google Maps 3D, or open the street-level panel with Google Street View selected.
+
+- **What Google gets:** your key, your IP address, the address of the TracePoint page and the area you look at; in Street View, the exact spots you pick and visit. Requests made with a key can be linked to the Google account it belongs to.
+- **What TracePoint hands to Google's code:** to Google Maps 3D your rays, map points and ellipses, the estimated and the EXIF position, pins and the place of the street-level photo, so it can draw them; to Street View only where your map is and which way it points, and the spots you pick. Whether any of that is sent to Google is up to Google's code. The photo and its other metadata are not handed over.
+- **Each runs on its own page** inside TracePoint, `google/google3d.html` and `google/googlestreet.html`. Google's looser security rules apply only there. These pages have the same web address as TracePoint, so the browser does not fully wall it off: Google's code could technically reach your work and settings.
+- **A reload reopens Google Maps 3D** if you were using it. Pick a basemap first to start without it. Street View always starts closed.
+- **Your key** is stored as plain text in this browser and never exported. **Remove key** deletes it and closes both.
 
 ## What stays in the browser
 
@@ -84,9 +86,9 @@ Photo adjustments and pins are not saved. `localStorage` holds settings, and a r
 //                 { "tp-split": "50.00" }        ← width of the photo side in percent
 //                 { "tp-keys": "photo" }         ← key layout
 //                 { "tp-export-photos": "1" }    ← "Include photos" on/off
-//                 { "tp-street-source": "…" }    ← Panoramax or Mapillary
+//                 { "tp-street-source": "…" }    ← Panoramax, Mapillary or Google Street View
 //                 { "tp-street-token": "…" }     ← your Mapillary token, if you entered one (never exported)
-//                 { "tp-street-cover": "1" }     ← coverage overlay on/off
+//                 { "tp-street-cover": "1" }     ← coverage overlay or mini map on/off
 //                 { "tp-street-split": "45.00" } ← height of the street-level panel in percent
 //                 { "tp-google-api-key": "…" }   ← your Google Maps key, if you entered one (never exported)
 //                 { "tp-google-key-works": "1" } ← Google has accepted the key
@@ -109,7 +111,7 @@ Lines, points, map views and colours are type-checked, and unknown keys are disc
 
 TracePoint is plain HTML, CSS and JavaScript without a build step: what you read in the repo is what runs in your browser. Its own logic is in `js/script.js`, unminified.
 
-[MapLibre GL JS](https://maplibre.org/) (the map) and [exifr](https://github.com/MikeKovarik/exifr) (metadata, read locally) are bundled as minified builds of fixed versions. Nothing is loaded from a CDN, except Google's own code if you use [Google Maps 3D](#google-maps-3d-runs-googles-own-code): it is minified, and Google can change it at any time. To verify them, compare them with the official releases.
+[MapLibre GL JS](https://maplibre.org/) (the map) and [exifr](https://github.com/MikeKovarik/exifr) (metadata, read locally) are bundled as minified builds of fixed versions. Nothing is loaded from a CDN, except Google's own code if you use [Google Maps 3D or Street View](#google-maps-3d-and-street-view-run-googles-own-code): it is minified, and Google can change it at any time. To verify them, compare them with the official releases.
 
 This tool was developed with AI assistance. That is disclosed because the [risks of opaque, AI-generated OSINT tools](https://www.dutchosintguy.com/post/vibe-coding-is-becoming-an-osint-risk) are real; the answer is readable code anyone can verify.
 

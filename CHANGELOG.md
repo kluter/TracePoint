@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.17.0
+
+- **Google Street View** with your own key, as a third source in the street-level panel. It starts with Google's map: click a blue line to look around there. See `docs/controls.md`
+- A click on the map opens the nearest Street View photo, also on Google Maps 3D. Google's own photos come first
+- **Mini map** in the picture: shows where you are and which streets have photos
+- The yellow marker of the street-level photo is now shown on Google Maps 3D too
+- Privacy: Street View loads nothing until you open the street-level panel with Google Street View selected. Then Google sees what you look at. See `docs/privacy.md`
+- Fixed: placing P2 on a Panoramax coverage line could also open a photo there
+
 ## v2.16.0
 
 - **Google Maps 3D** with your own key, next to the basemap: Google's 3D cities in the same view as the normal map. See `docs/controls.md`

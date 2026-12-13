@@ -1108,6 +1108,8 @@ body.pane-resizing #street-view { pointer-events: none; }
     cursor: grab; touch-action: none; user-select: none; transform-origin: 50% 50%;
 }
 #street-canvas[hidden], #street-flat[hidden] { display: none; }
+.street-google { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.street-google[hidden] { display: block; visibility: hidden; }   /* keeps its size: Google's viewer starts while hidden */
 #street-status {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
     max-width: 80%; padding: 8px 12px; border-radius: 4px; text-align: center;
@@ -1134,7 +1136,7 @@ body.pane-resizing #street-view { pointer-events: none; }
 .session-menu .session-note { padding-left: 12px; }
 /* A photo or sequence of the street-level coverage under the mouse: it can be clicked */
 .street-cover-hover .maplibregl-canvas { cursor: pointer; }
-#btn-street-cover[hidden] { display: none; }
+#btn-street-cover[hidden], #btn-street-hd[hidden] { display: none; }
 /* Help card: second key group and the link to the full list */
 .help-steps { gap: 6px; padding-top: 12px; padding-bottom: 12px; }
 .help-shortcuts-more { margin-top: 10px; }

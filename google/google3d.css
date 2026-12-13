@@ -1,5 +1,15 @@
 html, body { height: 100%; margin: 0; overflow: hidden; background: #111; }
 gmp-map-3d { display: block; width: 100%; height: 100%; }
+/* googlestreet.html: the viewer, and Google's map: in the corner above Google's logo, which has to stay visible,
+   or filling the page until there is a picture (wide) */
+#street { position: absolute; inset: 0; }
+#mini {
+    position: absolute; left: 10px; bottom: 34px; width: min(40%, 260px); height: min(50%, 180px); z-index: 1;
+    border: 1px solid #111; border-radius: 4px; overflow: hidden; box-shadow: 0 2px 8px #0008;
+}
+#mini[hidden] { display: none; }
+.wide #mini { inset: 0; width: auto; height: auto; border: 0; border-radius: 0; box-shadow: none; }
+.wide #mini .street-mark { display: none; }
 #note {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
     max-width: 80%; padding: 8px 12px; border-radius: 4px; text-align: center; pointer-events: none;
@@ -27,6 +37,9 @@ body:not(.placing) .mark[data-line] { pointer-events: auto; cursor: pointer; }
 .mark[data-line]::before { content: ''; position: absolute; inset: -7px; border-radius: 50%; }
 body:not(.placing) .mark[data-line]:hover { transform: scale(1.3); }
 .placing gmp-map-3d { cursor: crosshair; }
+.picking:not(.placing) gmp-map-3d { cursor: pointer; }
+.street-mark { width: 44px; height: 44px; }
+.street-mark svg { display: block; width: 100%; height: 100%; overflow: visible; }
 /* The pulse only scales and fades: the browser runs that beside Google's work, so it stays smooth */
 .mark.estimate::after, .mark.exif::after, .mark.pin::after {
     content: ''; position: absolute; inset: -2px; border-radius: 50%; background: currentColor; pointer-events: none;
