@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Google Street View, on a page of its own inside the street-level panel (GOOGLE STREET VIEW in js/script.js opens it,
+     and only with the user's own key). Same rules as google3d.html:
+     https://developers.google.com/maps/documentation/javascript/content-security-policy -->
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval' blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.googleusercontent.com; connect-src 'self' data: blob: https://*.googleapis.com https://*.google.com https://*.gstatic.com; frame-src https://*.google.com; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="robots" content="noindex">
+    <title>TracePoint: Google Street View</title>
+    <link rel="stylesheet" href="css/google3d.css">
+</head>
+<body>
+    <div id="street"></div>
+    <div id="mini" hidden></div>
+    <script src="js/googleload.js"></script>
+    <script src="js/googlestreet.js"></script>
+</body>
+</html>

@@ -46,13 +46,13 @@ Google's 3D cities, next to the basemap in the map header. It needs your own key
 - **The key symbol** opens the box again: change or remove the key, and set **Detail** and **Language**. Pick a lower detail if the map is slow.
 - **Back to the normal map:** pick a basemap.
 
-Terrain, buildings, measuring, the right-click menu and street-level markers work on the normal map only. What Google gets is in [Security & Privacy](privacy.md#google-maps-3d-runs-googles-own-code).
+Terrain, buildings, measuring and the right-click menu work on the normal map only. What Google gets is in [Security & Privacy](privacy.md#google-maps-3d-and-street-view-run-googles-own-code).
 
 ### Street-level imagery
 
-Open it with the panorama button in the map bar, or right-click → **Street-level imagery here**. **Panoramax** needs no key; **Mapillary** needs your own free client token.
+Open it with the panorama button in the map bar, or right-click → **Street-level imagery here**. **Panoramax** needs no key; **Mapillary** needs your own free client token; **Google Street View** uses the same key as [Google Maps 3D](#google-maps-3d).
 
-- **Pick a spot** with **Map centre**, a right-click, or on the **Coverage** overlay (Panoramax; solid lines are 360°, dashed ones ordinary photos, dots single photos). The yellow marker shows where the nearest photo was taken and which way it looks.
+- **Pick a spot** with **Map centre**, a right-click, or on the **Coverage** overlay (Panoramax; solid lines are 360°, dashed ones ordinary photos, dots single photos). **Google Street View** starts with Google's map: click a blue line, those are the streets with photos. It then stays in the picture as the **Mini map**. A click on your own map, also on Google Maps 3D, opens the nearest photo too. The yellow marker shows where the photo was taken and which way it looks.
 - **Move** by clicking in the photo, or with the arrow keys: up and down along the view, left and right sideways.
 - **Look around** in 360° photos by dragging; the wheel zooms. **HD** loads the full resolution.
 - **Resize** the panel with the divider under it.

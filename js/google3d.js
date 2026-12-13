@@ -1,13 +1,15 @@
 /* ============================================================
    GOOGLE 3D – the page inside the frame (google3d.html)
    Loads Google's 3D map with the user's key and swaps messages with TracePoint (GOOGLE 3D in script.js):
-   in:  { type: 'init', key, camera, items, placing, language, memory }, { type: 'camera', camera }, { type: 'work', items, placing }
+   in:  { type: 'init', key, camera, items, placing, picking, street, language, memory }, { type: 'camera', camera },
+        { type: 'work', items, placing, picking }, { type: 'street', street }
    out: { type: 'hello' }, { type: 'camera', camera }, { type: 'ready' }, { type: 'click', lat, lng, altitude },
         { type: 'point', line, point }, { type: 'hover', x, y, inside }, { type: 'popup', kind, session }, { type: 'copy', text }, { type: 'press' }, { type: 'release' }, { type: 'error', code }
    camera = { lat, lng, altitude, range, tilt, heading, fov }: the point in the middle of the view, its height
    above sea level and the distance to it, in metres; angles in degrees.
-   placing = the next click places a point; click = where the map was hit, roofs included; point = a point's
+   placing = the next click places a point; picking = a click picks a spot for Street View; click = where the map was hit, roofs included; point = a point's
    marker was clicked; hover = the mouse while a point waits for its click.
+   street = { lat, lng, heading } of the street-level photo on screen, heading null if unknown; or null.
    language = '' for the browser's; memory = what the map may use in MB, 0 for Google's choice.
    items = everything to draw, see googleWork() in script.js.
    Loading, the camera, the mouse gestures and the rays along the ground build on briatlon's Google 3D view.
@@ -15,7 +17,7 @@
 (() => {
     const note = document.getElementById('note');
     const post = (msg) => parent.postMessage(msg, location.origin);
-    let map3d = null, lib = null, camera = null, items = [], placing = false, started = false, failed = false;
+    let map3d = null, lib = null, camera = null, items = [], placing = false, picking = false, street = null, started = false, failed = false;
 
     function fail(code) {
         if (failed) return;
@@ -23,15 +25,7 @@
         post({ type: 'error', code });
     }
 
-    /* Google reports a rejected key or a used-up limit for the 3D map only on the console (checked 2026-12:
-       gm_authFailure and gmp-error stay silent, and it can take half a minute) */
-    const consoleError = console.error;
-    console.error = (...args) => {
-        consoleError.apply(console, args);
-        const m = /Google Maps JavaScript API error: (\w+)/.exec(args.map(String).join(' '));
-        if (m) fail(m[1]);
-    };
-    window.gm_authFailure = () => fail('AuthFailure');
+    googleLoader.onError = fail;
 
     // Google's renderer can crash; TracePoint then throws this page away and can open a new one
     const onCrash = (err) => {
@@ -40,23 +34,11 @@
     window.addEventListener('error', (e) => onCrash(e.error));
     window.addEventListener('unhandledrejection', (e) => onCrash(e.reason));
 
-    function loadGoogle(key, language) {
-        return new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            const timer = setTimeout(reject, 30000);
-            window.googleReady = () => { clearTimeout(timer); resolve(); };
-            script.onerror = reject;
-            script.src = 'https://maps.googleapis.com/maps/api/js?' +
-                new URLSearchParams({ key, v: 'weekly', loading: 'async', callback: 'googleReady', ...(language && { language }) });
-            document.head.append(script);
-        });
-    }
-
     async function start({ key, language, memory }) {
         started = true;
         const slow = setTimeout(() => { note.textContent = 'Still loading. If Google does not accept the key, it can take half a minute to say so.'; }, 12000);
         try {
-            await loadGoogle(key, language);
+            await googleLoader.load(key, language);
             lib = await google.maps.importLibrary('maps3d');
             map3d = new lib.Map3DElement({
                 ...toGoogle(camera), mode: 'HYBRID', gestureHandling: 'GREEDY',   // a map in a frame would want Ctrl for the wheel
@@ -77,11 +59,12 @@
         map3d.addEventListener('gmp-click', (e) => {
             e.preventDefault();   // no place cards: they move the camera
             const p = e.position;
-            if (!placing || !p || performance.now() < quietUntil) return;
+            if (!(placing || picking) || !p || performance.now() < quietUntil) return;
             post({ type: 'click', lat: p.lat, lng: p.lng, altitude: p.altitude });
         });
         document.body.append(map3d);
         draw();
+        drawStreet();
     }
 
     /* ---- CAMERA ---- */
@@ -93,6 +76,7 @@
     function setCamera(c) {
         camera = c;
         if (map3d) Object.assign(map3d, toGoogle(c));
+        turnStreet();
     }
 
     /* Reports where the user moved the map, once per frame; what TracePoint set itself is not sent back */
@@ -109,6 +93,7 @@
         if (Math.abs(now.lat - camera.lat) < 1e-7 && Math.abs(now.lng - camera.lng) < 1e-7 && Math.abs(now.altitude - camera.altitude) < 0.1 &&
             Math.abs(now.range / camera.range - 1) < 1e-4 && Math.abs(now.tilt - camera.tilt) < 0.01 && Math.min(turned, 360 - turned) < 0.01) return;
         camera = now;
+        turnStreet();
         post({ type: 'camera', camera });
     }
 
@@ -182,6 +167,7 @@
     /* Only what changed is drawn again */
     function draw() {
         document.body.classList.toggle('placing', placing);
+        document.body.classList.toggle('picking', picking);
         if (!map3d) return;
         const now = new Set(items.map(item => JSON.stringify(item)));
         drawn.forEach((element, id) => { if (!now.has(id)) { element.remove(); drawn.delete(id); } });
@@ -191,6 +177,31 @@
             map3d.append(element);
             drawn.set(id, element);
         });
+    }
+
+    /* The street-level photo on screen, as .street-marker on the normal map: a wedge that points along the view.
+       Google's markers always face the viewer, so the wedge is laid flat and turned here. */
+    let streetMark = null;
+    function drawStreet() {
+        if (!map3d) return;
+        if (!street) { streetMark?.remove(); streetMark = null; return; }
+        if (!streetMark) {
+            streetMark = new lib.MarkerElement({ position: at([street.lng, street.lat]), altitudeMode: 'CLAMP_TO_GROUND', anchorLeft: '-50%', anchorTop: '-50%' });
+            const mark = document.createElement('div');
+            mark.className = 'street-mark';
+            mark.innerHTML = '<svg viewBox="-22 -22 44 44"><path d="M0 0 L-11 -19 A22 22 0 0 1 11 -19 Z" fill="#ffdc32" fill-opacity="0.45" stroke="#ffdc32"/>' +
+                '<circle r="5" fill="#ffdc32" stroke="#111" stroke-width="2"/></svg>';
+            streetMark.append(mark);
+            map3d.append(streetMark);
+        }
+        streetMark.position = at([street.lng, street.lat]);
+        turnStreet();
+    }
+    function turnStreet() {
+        if (!streetMark) return;
+        const mark = streetMark.querySelector('.street-mark');
+        mark.style.transform = `rotateX(${Math.min(75, camera.tilt)}deg) rotateZ(${(street.heading ?? 0) - camera.heading}deg)`;
+        mark.querySelector('path').style.display = street.heading === null ? 'none' : '';
     }
 
     /* ---- MOUSE ----
@@ -245,9 +256,10 @@
 
     window.addEventListener('message', (e) => {
         if (e.source !== parent || e.origin !== location.origin) return;
-        if (e.data.type === 'init' && !started) { camera = e.data.camera; items = e.data.items; placing = e.data.placing; draw(); start(e.data); }
+        if (e.data.type === 'init' && !started) { camera = e.data.camera; items = e.data.items; placing = e.data.placing; picking = e.data.picking; street = e.data.street; draw(); start(e.data); }
         if (e.data.type === 'camera') setCamera(e.data.camera);
-        if (e.data.type === 'work') { items = e.data.items; placing = e.data.placing; draw(); }
+        if (e.data.type === 'work') { items = e.data.items; placing = e.data.placing; picking = e.data.picking; draw(); }
+        if (e.data.type === 'street') { street = e.data.street; drawStreet(); }
     });
     if (parent !== window) post({ type: 'hello' });
 })();

@@ -4748,15 +4748,15 @@ document.addEventListener('mousedown', (e) => { if (!ctxMenu.contains(e.target) 
 map.on('click', (e) => {
     if (measure.active) { measureClick(e.lngLat); return; }   // a map click never both measures and places
     if (e.originalEvent?.target?.closest?.('.geo-point')) return;   // clicking an existing marker never places a point
-    placePoint({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+    e.used = placePoint({ lat: e.lngLat.lat, lng: e.lngLat.lng });   // the street-level imagery leaves this click alone
 });
 
-/* Puts the waiting point on this spot and moves on to the next one. Also for clicks on Google Maps 3D. */
+/* Puts the waiting point on this spot and moves on to the next one; true if there was one. Also for clicks on Google Maps 3D. */
 function placePoint(geo) {
-    if (state.mode !== 'map-point' || !state.mapPointTarget) return;
+    if (state.mode !== 'map-point' || !state.mapPointTarget) return false;
     const { lineIndex, pointIndex } = state.mapPointTarget;
     const line = sess().lines[lineIndex];
-    if (!line || !line.points[pointIndex]) return;
+    if (!line || !line.points[pointIndex]) return false;
 
     line.points[pointIndex].geo = geo;
 
@@ -4772,6 +4772,7 @@ function placePoint(geo) {
     }
 
     render(); updateUI();
+    return true;
 }
 
 /* ============================================================
@@ -5637,8 +5638,10 @@ googleUi.form.onsubmit = (e) => {
     e.preventDefault();
     const key = googleUi.input.value.trim();
     if (!key) return;
+    const had3d = google3d.open, forStreet = street.open && street.source === 'google';
     if (key !== googleKey) {
         dropGoogle();   // an open page still runs on the old key
+        dropStreetGoogle();
         setGoogleKeyWorks(false);
     }
     googleKey = key;
@@ -5646,12 +5649,15 @@ googleUi.form.onsubmit = (e) => {
     if (prefGet(GOOGLE_KEY_KEY) !== key) showToast('The browser blocks storage for this page: the key works until you close it.');
     updateGoogleKeyUi();
     closeGoogleKeyMenu();
-    openGoogle();
+    if (had3d || !forStreet) openGoogle();
+    if (forStreet) streetAgain();   // the key was asked for by Street View
 };
 googleUi.remove.onclick = () => {
     dropGoogle();
+    dropStreetGoogle();
     prefRemove(GOOGLE_KEY_KEY);
     googleKey = '';
+    if (street.open && street.source === 'google') { streetEmpty(STREET_NO_KEY); streetPicksChanged(); }
     setGoogleKeyWorks(false);
     closeGoogleKeyMenu();
     showToast('Google Maps API key removed.', 'success');
@@ -5794,7 +5800,7 @@ function googleDraw() {
     if (!google3d.open || google3d.drawFrame) return;
     google3d.drawFrame = requestAnimationFrame(() => {   // several changes in a row: drawn once
         google3d.drawFrame = 0;
-        if (google3d.open) googlePost({ type: 'work', items: googleWork(), placing: state.mode === 'map-point' });
+        if (google3d.open) googlePost({ type: 'work', items: googleWork(), placing: state.mode === 'map-point', picking: streetPicks() });
     });
 }
 map.on('tp-work', googleDraw);
@@ -5833,6 +5839,10 @@ Object.entries(GOOGLE_LANGUAGES).forEach(([code, name]) => googleUi.language.add
         const open = google3d.open;
         dropGoogle();
         if (open) openGoogle();
+        if (select === googleUi.language) {
+            dropStreetGoogle();
+            if (street.open && street.source === 'google') streetAgain();
+        }
     };
 });
 
@@ -5850,6 +5860,7 @@ function openGoogle() {
         google3d.frame.hidden = false;
         googleFollow();   // does nothing if the view is still the same
         googleDraw();
+        googlePost({ type: 'street', street: googleStreetMark() });
     } else {
         googleLookUpGround();
         google3d.frame = el('iframe', 'google-frame', map.getContainer());
@@ -5890,13 +5901,19 @@ googleUi.button.addEventListener('click', () => {
     if (googleUi.menu.style.display !== 'none') googleUi.input.focus();   // no key yet: the box asks for one
 });
 
+/* A press in a frame does not reach this page: open menus close as for a press on the map */
+function googlePress(frame) {
+    frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    frame.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
 window.addEventListener('message', (e) => {
     const { frame } = google3d;
     if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
     const msg = e.data;
     if (msg.type === 'hello') {
         google3d.ground.then(() => {
-            googlePost({ type: 'init', key: googleKey, camera: googleCamera(), items: googleWork(), placing: state.mode === 'map-point', language: googleUi.language.value, memory: +googleUi.detail.value });
+            googlePost({ type: 'init', key: googleKey, camera: googleCamera(), items: googleWork(), placing: state.mode === 'map-point', picking: streetPicks(), street: googleStreetMark(), language: googleUi.language.value, memory: +googleUi.detail.value });
             google3d.synced = googleViewKey();
         });
     } else if (msg.type === 'camera' && google3d.open) {
@@ -5907,7 +5924,7 @@ window.addEventListener('message', (e) => {
         setGoogleKeyWorks(true);
     } else if (msg.type === 'click' && google3d.open) {
         googleApply();   // the view may jump to the new position from here
-        placePoint({ lat: msg.lat, lng: msg.lng, ...(finite(msg.altitude) && { altitude: msg.altitude }) });
+        if (!placePoint({ lat: msg.lat, lng: msg.lng, ...(finite(msg.altitude) && { altitude: msg.altitude }) })) streetPick({ lat: msg.lat, lng: msg.lng });
     } else if (msg.type === 'point' && google3d.open && state.mode !== 'horizon' && sess().lines[msg.line]?.points[msg.point]) {
         startMapPoint(msg.line, msg.point);   // Google's markers can't be dragged: the next click is the point's new spot
     } else if (msg.type === 'popup' && google3d.open) {
@@ -5921,9 +5938,7 @@ window.addEventListener('message', (e) => {
         Object.assign(placingMouse, { x: msg.x + a.left - b.left, y: msg.y + a.top - b.top, inside: msg.inside });
         updatePlacingTag();
     } else if (msg.type === 'press') {
-        // A press in the frame does not reach this page: open menus close as for a press on the map
-        frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-        frame.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        googlePress(frame);
     } else if (msg.type === 'release') {
         frame.blur();
         window.focus();
@@ -5949,8 +5964,8 @@ syncProjectionSwitch();
    A click or the arrow keys walk to the next photo. 360° photos can be looked around in,
    ordinary photos are shown flat; a marker on the map shows where the photo was
    taken and which way the view points.
-   Sources: Panoramax (no key) and Mapillary (the user's own free token, kept in
-   this browser only). Their servers are contacted only while the panel is open;
+   Sources: Panoramax (no key), Mapillary (the user's own free token, kept in
+   this browser only) and Google Street View (the user's own Google key, see below). Their servers are contacted only while the panel is open;
    the panel always starts closed. Idea: the Street View split in briatlon's build.
    ============================================================ */
 const STREET_SOURCE_KEY = 'tp-street-source';
@@ -5976,9 +5991,11 @@ const streetUi = {
     status:   document.getElementById('street-status')
 };
 
+function streetSource(name) { return ['mapillary', 'google'].includes(name) ? name : 'panoramax'; }
+
 const street = {
     open:   false,
-    source: prefGet(STREET_SOURCE_KEY) === 'mapillary' ? 'mapillary' : 'panoramax',
+    source: streetSource(prefGet(STREET_SOURCE_KEY)),
     token:  prefGet(STREET_TOKEN_KEY) || '',
     cover:  prefGet('tp-street-cover') !== '0',   // coverage overlay on the map, on unless switched off
     target: null,     // { lat, lng } last looked up
@@ -6060,7 +6077,8 @@ const STREET_SOURCES = {
                 { Authorization: 'OAuth ' + street.token });
             return (Array.isArray(data.data) ? data.data : []).map(mapillaryItem);
         }
-    }
+    },
+    google: { label: 'Google Street View' }   // searches and shows by itself, see GOOGLE STREET VIEW below
 };
 
 /* ---- 360° view: the equirectangular photo on a full-canvas triangle, one draw per change ---- */
@@ -6160,6 +6178,7 @@ function streetHeading() {
 }
 
 function streetMarkerUpdate() {
+    if (google3d.open) googlePost({ type: 'street', street: googleStreetMark() });
     const it = street.item;
     if (!it) { if (street.marker) { street.marker.remove(); street.marker = null; } return; }
     if (!street.marker) {
@@ -6172,6 +6191,12 @@ function streetMarkerUpdate() {
     const heading = streetHeading();
     street.marker.setLngLat([it.lng, it.lat]).setRotation(heading ?? 0);
     street.marker.getElement().querySelector('path').style.display = heading === null ? 'none' : '';
+}
+
+/* The same marker for Google Maps 3D */
+function googleStreetMark() {
+    const it = street.item;
+    return it && { lat: it.lat, lng: it.lng, heading: streetHeading() };
 }
 
 /* ---- panel ---- */
@@ -6188,12 +6213,16 @@ function streetInfo() {
     streetUi.info.title = `${STREET_SOURCES[street.source].label}: ${streetUi.info.textContent}`;
 }
 
+const STREET_COVER_TITLE = streetUi.cover.title;   // Panoramax's
 function streetButtons() {
     const it = street.item;
     streetUi.hd.disabled   = !it?.hd || it.hd === it.url;
+    streetUi.hd.hidden     = street.source === 'google';
     streetUi.hd.classList.toggle('active', !!it && street.hd);
     streetUi.token.hidden  = street.source !== 'mapillary';
-    streetUi.cover.hidden  = street.source !== 'panoramax';
+    streetUi.cover.hidden  = street.source === 'mapillary' || (street.source === 'google' && !it);
+    streetUi.cover.textContent = street.source === 'google' ? 'Mini map' : 'Coverage';
+    streetUi.cover.title = street.source === 'google' ? 'A small map in the picture: blue lines are streets with photos. Click one to go there' : STREET_COVER_TITLE;
     streetUi.cover.classList.toggle('active', street.cover);
 }
 
@@ -6201,6 +6230,7 @@ function streetClearView() {
     streetUi.canvas.hidden = true;
     streetUi.flat.hidden = true;
     streetUi.flat.removeAttribute('src');
+    if (streetGoogle.frame) streetGoogle.frame.hidden = true;
 }
 
 /* Put an image on screen. compass: keep looking this way (degrees from north) if it is a 360° photo */
@@ -6271,6 +6301,7 @@ async function streetLookAt(p) {
     const { lat, lng } = new maplibregl.LngLat(p.lng, p.lat).wrap();   // the flat map repeats: 200° there is -160°
     street.target = { lat, lng };
     const req = ++street.req;
+    if (street.source === 'google') return streetGoogleLook(req);
     if (src.needsToken && !street.token) {
         street.item = null;
         streetClearView(); streetInfo(); streetButtons(); streetMarkerUpdate();
@@ -6317,6 +6348,7 @@ async function streetMove(compass) {
     const from = street.item, src = STREET_SOURCES[street.source];
     if (!from) return;
     if (compass === null) return streetHint('This image has no recorded direction to walk along.');
+    if (street.source === 'google') return streetGooglePost({ type: 'walk', heading: compass });
     const move = ++street.moveReq;
     const view = streetHeading();
     try {
@@ -6412,7 +6444,7 @@ function streetCoverageAt(point) {
 /* The mouse reports several times per frame; one look at the coverage per frame is enough */
 let coverHoverPoint = null, coverHoverFrame = null;
 map.on('mousemove', (e) => {
-    if (!street.open) return;
+    if (!street.open || street.source === 'google') return;
     coverHoverPoint = e.point;
     if (coverHoverFrame === null) coverHoverFrame = requestAnimationFrame(() => {
         coverHoverFrame = null;
@@ -6421,8 +6453,9 @@ map.on('mousemove', (e) => {
 });
 
 map.on('click', async (e) => {
-    if (!street.open) return;
+    if (!street.open || e.used) return;
     if (e.originalEvent?.target?.closest?.('.maplibregl-marker')) return;
+    if (street.source === 'google') return streetPick(e.lngLat);
     const hit = streetCoverageAt(e.point);
     if (!hit) return;
     const spot = { lat: e.lngLat.lat, lng: e.lngLat.lng };
@@ -6443,9 +6476,136 @@ map.on('click', async (e) => {
     }
 });
 
+/* ---- GOOGLE STREET VIEW ---- Google's own viewer, on a page of its own in the panel (googlestreet.html), with the
+   key from the Google key box. Nothing is loaded from Google before it is the source and the panel is open. Google shows
+   where it has photos only on its own flat map: that fills the panel until a spot is picked, and is then the mini map
+   in the picture. A click on the normal map or on Google Maps 3D picks the spot too. The page is kept when the panel closes: opening it again costs no new request. */
+const STREET_NO_KEY = 'Google Street View needs your own Google Maps API key.';
+const streetGoogle = { frame: null, look: null, start: null, clickTimer: null };
+
+function streetGooglePost(msg) { streetGoogle.frame?.contentWindow?.postMessage(msg, location.origin); }
+
+function dropStreetGoogle() {
+    streetGoogle.frame?.remove();
+    streetGoogle.frame = null;
+}
+
+/* Nothing to show: an empty panel with a message */
+function streetEmpty(text) {
+    street.req++;
+    street.item = null;
+    streetClearView(); streetInfo(); streetButtons(); streetMarkerUpdate();
+    streetStatus(text);
+}
+
+function streetNeedsKey() {
+    streetEmpty(STREET_NO_KEY);
+    openGoogleKeyMenu();
+}
+
+/* The spot that was picked last, with the source or key chosen now */
+function streetAgain() {
+    streetPicksChanged();
+    if (street.target) streetLookAt(street.target); else streetPrompt();
+}
+
+function streetGoogleLook(req) {
+    if (!googleKey) return streetNeedsKey();
+    streetStatus('Searching Google Street View…');
+    streetGoogle.look = { req, ...street.target, facing: map.getBearing(), radius: STREET_RADII[STREET_RADII.length - 1] };
+    streetGoogleSend({ type: 'look', look: streetGoogle.look });
+}
+
+/* Google's map with the blue lines, where the normal map is. Google counts zoom levels from half the size */
+function streetGoogleMap() {
+    const { lat, lng } = map.getCenter().wrap();
+    streetStatus('Loading Google Street View…');
+    streetGoogle.look = null;
+    streetGoogle.start = { lat, lng, zoom: map.getZoom() + 1 };
+    streetGoogleSend({ type: 'map', start: streetGoogle.start });
+}
+
+/* A new page asks for look or start itself, with 'hello' */
+function streetGoogleSend(msg) {
+    if (streetGoogle.frame) return streetGooglePost(msg);
+    const frame = streetGoogle.frame = document.createElement('iframe');
+    frame.className = 'street-google';
+    frame.title = 'Google Street View';
+    frame.hidden = true;
+    frame.src = 'googlestreet.html';
+    streetUi.status.before(frame);
+}
+
+/* Does a click on the map pick a spot? */
+function streetPicks() { return street.open && street.source === 'google' && !!googleKey; }
+function streetPicksChanged() {
+    if (street.source === 'google') map.getContainer().classList.toggle('street-cover-hover', streetPicks());
+    googleDraw();
+}
+function streetPick({ lat, lng }) {
+    if (!streetPicks() || measure.active || state.mode === 'map-point') return;
+    const second = streetGoogle.clickTimer !== null;   // a double-click zooms the map instead
+    clearTimeout(streetGoogle.clickTimer);
+    streetGoogle.clickTimer = second ? null : setTimeout(() => {
+        streetGoogle.clickTimer = null;
+        if (streetPicks()) streetLookAt({ lat, lng });
+    }, 300);
+}
+
+window.addEventListener('message', (e) => {
+    const { frame } = streetGoogle;
+    if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+    const msg = e.data, live = street.open && street.source === 'google';
+    if (msg.type === 'hello') {
+        streetGooglePost({ type: 'init', key: googleKey, language: googleUi.language.value, look: streetGoogle.look, start: streetGoogle.start, miniMap: street.cover });
+    } else if (msg.type === 'ready') {
+        setGoogleKeyWorks(true);
+    } else if (msg.type === 'error') {
+        dropStreetGoogle();
+        const keyError = GOOGLE_ERRORS[msg.code];
+        if (live) streetEmpty(keyError || (msg.code === 'OverQuotaMapError' ? 'Your Google key has reached its daily limit. It works again tomorrow.'
+            : msg.code === 'LoadFailed' ? 'Google Street View could not be loaded. Check your connection, or an ad blocker.'
+            : `Google Street View could not be loaded (${msg.code}).`));
+        // A key that works on Google Maps 3D can lack Street View: only then is the key itself fine
+        if (['InvalidKeyMapError', 'ExpiredKeyMapError', 'AuthFailure'].includes(msg.code)) setGoogleKeyWorks(false);
+        if (live && keyError && !googleKeyWorks) openGoogleKeyMenu(keyError);
+    } else if (!live) {
+        return;
+    } else if (msg.type === 'view' && msg.req === street.req) {
+        street.item = { id: msg.id, lat: msg.lat, lng: msg.lng, heading: msg.heading, date: '', pano: true, url: '', hd: null, credit: '', license: '' };
+        if (msg.moved) {
+            frame.hidden = false;
+            streetStatus('');
+            streetInfo();
+            streetButtons();
+            map.easeTo({ center: [msg.lng, msg.lat], zoom: Math.max(map.getZoom(), 16), duration: 400 });
+        }
+        streetMarkerUpdate();
+    } else if (msg.type === 'none' && msg.req === street.req) {
+        streetEmpty(msg.failed ? 'Google Street View could not be reached.'
+            : `No Google Street View within ${STREET_RADII[STREET_RADII.length - 1] / 1000} km of this spot.`);
+    } else if (msg.type === 'map') {
+        frame.hidden = false;
+        if (streetUi.status.textContent.startsWith('Loading')) streetStatus('');   // a message about the last spot stays
+        streetUi.info.textContent = 'Click a blue line to look around';
+    } else if (msg.type === 'pick') {
+        streetLookAt({ lat: msg.lat, lng: msg.lng });   // on Google's map
+    } else if (msg.type === 'stuck') {
+        streetHint('No image in that direction.');
+    } else if (msg.type === 'press') {
+        googlePress(frame);
+        if (!street.item) streetStatus('');   // off Google's map
+    } else if (msg.type === 'release') {
+        frame.blur();
+        window.focus();
+        streetUi.view.focus({ preventScroll: true });   // the arrow keys walk
+    }
+});
+
 /* With the panel open and nothing chosen yet: say how to choose, instead of jumping somewhere */
 function streetPrompt() {
     street.target = null;
+    if (street.source === 'google') return googleKey ? streetGoogleMap() : streetNeedsKey();
     streetStatus(street.source === 'panoramax' && street.cover
         ? 'Click a line or dot on the map, or use Map centre.'
         : 'Right-click the map and choose Street-level imagery here, or use Map centre.');
@@ -6465,6 +6625,7 @@ function setStreetOpen(on, target = null) {
         streetClearView(); streetInfo(); streetButtons(); streetMarkerUpdate(); streetStatus('');
     }
     streetCoverage();
+    streetPicksChanged();
     map.resize();
 }
 
@@ -6480,18 +6641,21 @@ streetUi.cover.addEventListener('click', () => {
     prefSet('tp-street-cover', street.cover ? '1' : '0');
     streetButtons();
     streetCoverage();
-    if (street.open && !street.item) streetPrompt();
+    streetGooglePost({ type: 'miniMap', on: street.cover });
+    if (street.open && !street.item && street.source !== 'google') streetPrompt();
 });
 streetUi.hd.addEventListener('click', () => {
     if (street.item) streetShow(street.item, { hd: !street.hd, keepView: true });
 });
 streetUi.source.addEventListener('change', () => {
-    street.source = streetUi.source.value === 'mapillary' ? 'mapillary' : 'panoramax';
+    street.source = streetSource(streetUi.source.value);
     prefSet(STREET_SOURCE_KEY, street.source);
+    street.req++;
+    street.item = null;
+    streetClearView(); streetInfo(); streetMarkerUpdate();
     streetButtons();
     streetCoverage();
-    if (street.target) streetLookAt(street.target);
-    else streetPrompt();
+    streetAgain();
 });
 streetUi.token.addEventListener('change', () => {
     street.token = streetUi.token.value.trim();

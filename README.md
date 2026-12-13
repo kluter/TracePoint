@@ -24,7 +24,7 @@ This is a photographic application of the surveying technique known as **[Resect
 
 - **Camera position with an error estimate:** up to 5 lines per photo give a position, and from three lines on an [error ellipse](#reading-the-error-ellipse)
 - **Several photos of one scene:** each gets its own rays and position, all shown on the map together
-- **Check against reality:** 3D terrain and buildings with the field of view matched to the photo's lens, street-level imagery from Panoramax or Mapillary, and the GPS position from the photo's metadata
+- **Check against reality:** 3D terrain and buildings with the field of view matched to the photo's lens, street-level imagery from Panoramax, Mapillary or Google Street View, and the GPS position from the photo's metadata
 - **Google Maps 3D:** place points on roofs and towers of Google's 3D cities, with [your own key](docs/controls.md#google-maps-3d)
 - **Paste any coordinates:** decimal, degrees-minutes-seconds, or a link from [many map services](docs/controls.md#accepted-formats) drops a pin
 - **Any basemap:** satellite and street maps, [Esri Wayback](docs/map-layers.md#esri-wayback) imagery back to 2014 with a timeline of capture dates, and your own [XYZ layers](docs/map-layers.md#custom-map-layers)
@@ -89,9 +89,9 @@ For the best result, use a photo taken with the camera held level and lines spre
 - **Your photos never leave your machine.** Check it yourself in DevTools → Network.
 - **Map data comes from outside servers.** Their requests reveal which area you are looking at, including lookups of imagery dates with Esri Wayback. Use a VPN or Tor if that matters.
 - **Street-level imagery** sends the position you look up, only while its panel is open.
-- **If you use Google Maps 3D, Google knows** what you are looking at. It runs [Google's own code](docs/privacy.md#google-maps-3d-runs-googles-own-code), only with your own key and only once you open it.
+- **If you use Google Maps 3D or Google Street View, Google knows** what you are looking at. Both run [Google's own code](docs/privacy.md#google-maps-3d-and-street-view-run-googles-own-code), only with your own key and only once you open them.
 - **Autosave** keeps your work in this browser only. Switch it off in the ☰ menu for sensitive material. Saved work and exported files are not encrypted.
-- **Imported files cannot run code.** TracePoint is plain, unminified JavaScript with two bundled libraries ([MapLibre GL JS](https://maplibre.org/), [exifr](https://github.com/MikeKovarik/exifr)) and no CDN, apart from Google Maps 3D.
+- **Imported files cannot run code.** TracePoint is plain, unminified JavaScript with two bundled libraries ([MapLibre GL JS](https://maplibre.org/), [exifr](https://github.com/MikeKovarik/exifr)) and no CDN, apart from Google Maps 3D and Street View.
 
 This tool was developed with AI assistance. That is disclosed here because the [risks of opaque, AI-generated OSINT tools](https://www.dutchosintguy.com/post/vibe-coding-is-becoming-an-osint-risk) are real; the answer is readable code anyone can verify.
 
