@@ -5555,7 +5555,7 @@ btnPaneCollapse.addEventListener('click', () => {
 
 /* ============================================================
    GOOGLE 3D – Google's photorealistic 3D map, with the user's own key
-   Google's engine runs on a page of its own (google3d.html) in a frame over the map, so its scripts and the
+   Google's engine runs on a page of its own (google/google3d.html) in a frame over the map, so its scripts and the
    looser rules they need stay out of TracePoint. Nothing is loaded from Google before the button is clicked; after that, a reload comes back to it.
    The normal map stays underneath and follows along: the address, autosave, search and keys all work on
    its view. After briatlon's Google 3D view.
@@ -5865,7 +5865,7 @@ function openGoogle() {
         googleLookUpGround();
         google3d.frame = el('iframe', 'google-frame', map.getContainer());
         google3d.frame.title = 'Google Maps 3D';
-        google3d.frame.src = 'google3d.html';
+        google3d.frame.src = 'google/google3d.html';
     }
     googleSync();
 }
@@ -6476,7 +6476,7 @@ map.on('click', async (e) => {
     }
 });
 
-/* ---- GOOGLE STREET VIEW ---- Google's own viewer, on a page of its own in the panel (googlestreet.html), with the
+/* ---- GOOGLE STREET VIEW ---- Google's own viewer, on a page of its own in the panel (google/googlestreet.html), with the
    key from the Google key box. Nothing is loaded from Google before it is the source and the panel is open. Google shows
    where it has photos only on its own flat map: that fills the panel until a spot is picked, and is then the mini map
    in the picture. A click on the normal map or on Google Maps 3D picks the spot too. The page is kept when the panel closes: opening it again costs no new request. */
@@ -6532,7 +6532,7 @@ function streetGoogleSend(msg) {
     frame.className = 'street-google';
     frame.title = 'Google Street View';
     frame.hidden = true;
-    frame.src = 'googlestreet.html';
+    frame.src = 'google/googlestreet.html';
     streetUi.status.before(frame);
 }
 
