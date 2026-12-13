@@ -38,15 +38,17 @@ A pasted photo has no EXIF data, because the clipboard only holds the pixels. Dr
 
 ### Google Maps 3D
 
-Google's 3D cities, next to the basemap in the map header. It needs your own key for Google's Maps JavaScript API: click the button, paste the key and choose **Save and open**. The box links to Google's demo key.
+Google's 3D cities, next to the basemap in the map header. This is not another basemap but a **separate map engine**, made by Google. TracePoint draws your work on it, but can't do everything there that it can on its own map engine, MapLibre.
+
+It needs your own key for Google's Maps JavaScript API: click the button, paste the key and choose **Save and open**. The box links to Google's demo key.
 
 - **Place points** as on the normal map, also on roofs and towers: the point keeps the height you clicked.
-- **Move a point** by clicking it, then its new spot. Markers can't be dragged here.
+- **Move a point** by clicking it, then its new spot.
 - **Turn and tilt** with Ctrl + drag or right-click drag.
 - **The key symbol** opens the box again: change or remove the key, and set **Detail** and **Language**. Pick a lower detail if the map is slow.
 - **Back to the normal map:** pick a basemap.
 
-Terrain, buildings, measuring and the right-click menu work on the normal map only. What Google gets is in [Security & Privacy](privacy.md#google-maps-3d-and-street-view-run-googles-own-code).
+Only on the normal map: dragging points, measuring, the right-click menu, and TracePoint's own terrain and buildings. What Google gets is in [Security & Privacy](privacy.md#google-maps-3d-and-street-view-run-googles-own-code).
 
 ### Street-level imagery
 

@@ -52,7 +52,7 @@ Those only deliver pictures and data. Google Maps 3D and Google Street View are 
 
 - **What Google gets:** your key, your IP address, the address of the TracePoint page and the area you look at; in Street View, the exact spots you pick and visit. Requests made with a key can be linked to the Google account it belongs to.
 - **What TracePoint hands to Google's code:** to Google Maps 3D your rays, map points and ellipses, the estimated and the EXIF position, pins and the place of the street-level photo, so it can draw them; to Street View only where your map is and which way it points, and the spots you pick. Whether any of that is sent to Google is up to Google's code. The photo and its other metadata are not handed over.
-- **Each runs on its own page** inside TracePoint, `google3d.html` and `googlestreet.html`. Google's looser security rules apply only there. These pages have the same web address as TracePoint, so the browser does not fully wall it off: Google's code could technically reach your work and settings.
+- **Each runs on its own page** inside TracePoint, `google/google3d.html` and `google/googlestreet.html`. Google's looser security rules apply only there. These pages have the same web address as TracePoint, so the browser does not fully wall it off: Google's code could technically reach your work and settings.
 - **A reload reopens Google Maps 3D** if you were using it. Pick a basemap first to start without it. Street View always starts closed.
 - **Your key** is stored as plain text in this browser and never exported. **Remove key** deletes it and closes both.
 

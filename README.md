@@ -25,7 +25,7 @@ This is a photographic application of the surveying technique known as **[Resect
 - **Camera position with an error estimate:** up to 5 lines per photo give a position, and from three lines on an [error ellipse](#reading-the-error-ellipse)
 - **Several photos of one scene:** each gets its own rays and position, all shown on the map together
 - **Check against reality:** 3D terrain and buildings with the field of view matched to the photo's lens, street-level imagery from Panoramax, Mapillary or Google Street View, and the GPS position from the photo's metadata
-- **Google Maps 3D:** place points on roofs and towers of Google's 3D cities, with [your own key](docs/controls.md#google-maps-3d)
+- **Google Maps 3D:** Google's own map engine, to place points on roofs and towers of its 3D cities, with [your own key](docs/controls.md#google-maps-3d)
 - **Paste any coordinates:** decimal, degrees-minutes-seconds, or a link from [many map services](docs/controls.md#accepted-formats) drops a pin
 - **Any basemap:** satellite and street maps, [Esri Wayback](docs/map-layers.md#esri-wayback) imagery back to 2014 with a timeline of capture dates, and your own [XYZ layers](docs/map-layers.md#custom-map-layers)
 - **Local only:** no uploads, no tracking. Work is autosaved in your browser and can be exported to a file, or as [KML and GeoJSON](docs/export.md)
@@ -101,7 +101,7 @@ Every request, every stored value and all caveats are listed in **[docs/privacy.
 
 ## Changelog
 
-Current version: **v2.16.0**. All releases are listed in [CHANGELOG.md](CHANGELOG.md).
+Current version: **v2.17.0**. All releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
