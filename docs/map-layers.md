@@ -16,7 +16,7 @@ Click the basemap name in the map header to switch layers:
 Esri has kept every version of its World Imagery basemap since 2014. Pick **Esri Wayback** and a timeline appears at the top of the map, for the place in the middle of it:
 
 - **One mark per capture.** Releases that repeat the same picture are skipped.
-- **Dated by capture**, not by when Esri published it. Hover the date for the provider and resolution. Imagery without a date shows as "Undated imagery".
+- **Dated by capture**, not by when Esri published it. Hover the date for the provider and resolution. Imagery without a date shows as "Undated imagery". If Esri does not send a date in time, its mark is missing and the map shows "Date unavailable" for that imagery.
 - **Drag, click**, or use ‹ › and the arrow keys to change the date.
 - **Zoom in** to about town level to see the timeline. After each move it takes a few seconds to fill in.
 

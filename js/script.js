@@ -737,6 +737,7 @@ const wayback = {
     index:     new Map(),   // release id → position in releases
     loading:   null,        // promise of the release list
     items:     [],          // versions at the map centre: { release, capture (ms or null), source, res }
+    itemOf:    new Map(),   // every release that differs at the map centre, newest first → its item; undefined while its date is not known
     tileKey:   null,        // the z/x/y tile the items belong to
     status:    '',
     abort:     null,
@@ -823,6 +824,36 @@ async function waybackWalk(z, x, y, signal, onFound) {
     return found;
 }
 
+/* One question to Esri's date server, which is often slow (measured 2026-12: 2–5 s, single answers up to 78 s). One that takes
+   too long is asked once more, usually with success. A few at a time: a browser sends no more than that to one server,
+   and the time limit would otherwise run out while a question still waits to be sent. */
+const WAYBACK_DATE_WAIT = 10000, WAYBACK_DATE_PARALLEL = 6;
+const waybackQueue = { open: 0, waiting: [] };
+async function waybackAsk(url, signal) {
+    for (let attempt = 1; ; attempt++) {
+        if (waybackQueue.open < WAYBACK_DATE_PARALLEL) waybackQueue.open++;
+        else await new Promise(go => waybackQueue.waiting.push(go));   // takes over the place of one that is done
+        const ctrl = new AbortController(), stop = () => ctrl.abort();
+        const timer = setTimeout(stop, WAYBACK_DATE_WAIT);
+        signal.addEventListener('abort', stop);
+        try {
+            signal.throwIfAborted();
+            const res = await fetch(url, { signal: ctrl.signal });
+            if (!res.ok) throw new Error('metadata ' + res.status);
+            const json = await res.json();
+            if (json?.error) throw new Error('metadata error');   // ArcGIS reports errors with status 200
+            return json;
+        } catch (err) {
+            if (signal.aborted || attempt === 2) throw err;
+        } finally {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', stop);
+            const next = waybackQueue.waiting.shift();
+            if (next) next(); else waybackQueue.open--;
+        }
+    }
+}
+
 /* Capture date, source and resolution of a release's imagery at a tile, from its metadata service.
    Layer 0 describes 1.9 cm imagery (tile zoom 23), each next layer half the detail; a coarser layer is
    tried when the one for this zoom has nothing here. */
@@ -833,11 +864,9 @@ async function waybackCapture(release, z, x, y, signal) {
     const { lng, lat } = tileCentre(z, x, y);
     let info = { capture: null, source: '', res: null };
     for (let layer = Math.max(0, Math.min(13, 23 - z)); layer <= 13; layer++) {
-        const res = await fetch(`${r.meta}/${layer}/query?geometry=${lng.toFixed(6)},${lat.toFixed(6)}&geometryType=esriGeometryPoint` +
-            `&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=SRC_DATE2,NICE_DESC,SRC_RES&returnGeometry=false&f=json`, { signal });
-        if (!res.ok) throw new Error('metadata ' + res.status);   // not cached: shown undated this time only
-        const json = await res.json();
-        if (json?.error) throw new Error('metadata error');       // ArcGIS reports errors with status 200
+        // An answer that fails is not cached: the next lookup here asks again
+        const json = await waybackAsk(`${r.meta}/${layer}/query?geometry=${lng.toFixed(6)},${lat.toFixed(6)}&geometryType=esriGeometryPoint` +
+            `&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=SRC_DATE2,NICE_DESC,SRC_RES&returnGeometry=false&f=json`, signal);
         const a = json?.features?.[0]?.attributes;
         if (!a) continue;
         info = { capture: finite(a.SRC_DATE2) ? a.SRC_DATE2 : null,
@@ -859,6 +888,7 @@ function waybackRefresh() {
         wayback.abort = null;
         wayback.tileKey = 'far';
         wayback.items = [];
+        wayback.itemOf.clear();
         wayback.status = 'Zoom in to see imagery dates';
         return waybackRender();
     }
@@ -871,6 +901,7 @@ function waybackRefresh() {
     const ctrl = wayback.abort = new AbortController();
     const current = () => wayback.abort === ctrl;
     wayback.items = [];
+    wayback.itemOf.clear();
     wayback.status = 'Finding imagery dates…';
     waybackRender();
 
@@ -884,13 +915,15 @@ function waybackRefresh() {
             // A new release can change the tile without new imagery (colour, a seam elsewhere, a renamed
             // provider): one entry per capture date, the newest release that has it. Undated imagery (the coarse
             // mosaics shown when zoomed out) is one entry per source
-            const seen = new Set();
-            wayback.items = found.filter(id => infos.has(id)).map(id => ({ release: id, ...infos.get(id) })).filter(it => {
-                const key = it.capture !== null ? it.capture : `undated|${it.source}|${it.res}`;
-                if (seen.has(key)) return false;
-                seen.add(key);
-                return true;
-            });
+            const items = new Map();   // by capture date
+            wayback.itemOf = new Map(found.map(id => {
+                const info = infos.get(id);
+                if (!info) return [id, undefined];
+                const key = info.capture !== null ? info.capture : `undated|${info.source}|${info.res}`;
+                if (!items.has(key)) items.set(key, { release: id, ...info });
+                return [id, items.get(key)];
+            }));
+            wayback.items = [...items.values()];
             waybackRender();
         };
         // Where the newest release has no tile at this zoom (Esri enlarges a coarser one), look a few zooms out
@@ -900,14 +933,15 @@ function waybackRefresh() {
             releases = await waybackWalk(z, t.x, t.y, ctrl.signal, (id) => {
                 found.push(id);
                 const p = waybackCapture(id, z, t.x, t.y, ctrl.signal)
-                    .catch(err => { if (ctrl.signal.aborted) throw err; return { capture: null, source: '', res: null }; })
-                    .then(info => { infos.set(id, info); update(); });
+                    .then(info => { infos.set(id, info); update(); },
+                          err => { if (ctrl.signal.aborted) throw err; });   // no answer: no mark, rather than a false "undated" one
                 p.catch(() => {});   // an aborted lookup is no error; the walk's own failure is caught below
                 pending.push(p);
             });
         }
         await Promise.all(pending);
         if (!current()) return;
+        if (releases.length && !infos.size) throw new Error('no dates');
         wayback.status = releases.length ? '' : 'No Wayback imagery here.';
         update();
     })().catch(() => {
@@ -956,14 +990,13 @@ function waybackSorted() {
     return wayback.items.slice().sort((a, b) => waybackTime(a) - waybackTime(b));
 }
 
-/* The item whose imagery is on screen at the centre: the release itself, or else the newest version
-   at or before it (that is what the release shows here) */
+/* The item whose imagery is on screen at the centre. A release shows the newest version at or before it. Null when that
+   version's date is not known: the next older date would be the date of other imagery. */
 function waybackCurrentItem() {
-    const exact = wayback.items.find(it => it.release === wayback.release);
-    if (exact) return exact;
     const at = wayback.index.get(wayback.release);
     if (at === undefined) return null;
-    return wayback.items.find(it => wayback.index.get(it.release) >= at) || null;
+    for (const [id, item] of wayback.itemOf) if (wayback.index.get(id) >= at) return item || null;
+    return null;
 }
 
 function waybackShow(on) {
@@ -1020,7 +1053,7 @@ function waybackRender() {
     }
 
     const idx = cur ? items.indexOf(cur) : -1;
-    label.textContent = cur ? waybackDateText(cur) : (wayback.status || 'Pick a date');
+    label.textContent = cur ? waybackDateText(cur) : (wayback.status || 'Date unavailable');
     label.title = cur ? waybackItemText(cur) : '';
     steps[0].disabled = idx === 0;
     steps[1].disabled = idx === items.length - 1;
@@ -4419,7 +4452,7 @@ function drawLines() {
     s.lines.forEach((line, idx) => {
         const active    = idx === state.activeLineIndex;
         const colour    = line.colour || lineColour(idx, activeSessionIndex);
-        const alpha = (active || line.pristine) ? 1.0 : 0.5;
+        const alpha = (active || line.pristine) ? 1.0 : 0.85;
 
         if (line.pristine) needsRerender = true;
 
@@ -4444,7 +4477,7 @@ function drawLines() {
         });
         if (from < canvas.height) { ctx.moveTo(line.x, from); ctx.lineTo(line.x, canvas.height); }
         ctx.strokeStyle = colour;
-        ctx.lineWidth   = (line.pristine ? 3.5 : (active ? 2.5 : 1.5)) * k;
+        ctx.lineWidth   = (line.pristine ? 3.5 : (active ? 2.5 : 1.75)) * k;
         ctx.setLineDash(active || line.pristine ? [] : [6 * k, 4 * k]);
         ctx.stroke();
         ctx.setLineDash([]);

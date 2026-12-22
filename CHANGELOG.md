@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.17.1
+
+- Lines that are not selected are easier to see on the photo
+- **Esri Wayback:** the timeline no longer hangs when Esri's date server does not answer. A date that takes longer than 10 seconds is asked for once more
+- Fixed: Wayback showed "Undated imagery" when a date only failed to load, and could show the date of older imagery
+
 ## v2.17.0
 
 - **Google Street View** with your own key, as a third source in the street-level panel. It starts with Google's map: click a blue line to look around there. See `docs/controls.md`
