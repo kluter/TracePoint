@@ -6,7 +6,9 @@
 
 **[Try it live → kluter.github.io/TracePoint](https://kluter.github.io/TracePoint/)**
 
-![TracePoint Demo](assets/TracePoint_Demo.gif)
+![Two lines through landmarks in a photo, matched to the same landmarks on the 3D map, cross where the photographer stood](assets/TracePoint_Hero.gif)
+
+<sub>Photo via [r/whereisthis](https://www.reddit.com/r/whereisthis/comments/1xehmfd/) · Satellite imagery © Google</sub>
 
 ---
 
