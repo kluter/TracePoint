@@ -32,6 +32,12 @@ This is a photographic application of the surveying technique known as **[Resect
 - **Any basemap:** satellite and street maps, [Esri Wayback](docs/map-layers.md#esri-wayback) imagery back to 2014 with a timeline of capture dates, and your own [XYZ layers](docs/map-layers.md#custom-map-layers)
 - **Local only:** no uploads, no tracking. Work is autosaved in your browser and can be exported to a file, or as [KML and GeoJSON](docs/export.md)
 
+**Google Maps 3D and Street View:** fly to the position you found and compare your photo with Google's 3D city and a 360° photo from the same quay. Both need [your own key](docs/controls.md#google-maps-3d); street-level photos from Panoramax work without one.
+
+![The photo, a 360° street-level photo and Google's 3D city show the same houses from the found position](assets/TracePoint_Google_3D.gif)
+
+<p align="center"><sub>3D map and Street View © Google · 360° photo © S H</sub></p>
+
 ---
 
 ## How to Use
