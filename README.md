@@ -8,7 +8,7 @@
 
 ![Two lines through landmarks in a photo, matched to the same landmarks on the 3D map, cross where the photographer stood](assets/TracePoint_Hero.gif)
 
-<sub>Photo via [r/whereisthis](https://www.reddit.com/r/whereisthis/comments/1xehmfd/) · Satellite imagery © Google</sub>
+<p align="center"><sub>Photo via <a href="https://www.reddit.com/r/whereisthis/comments/1xehmfd/">r/whereisthis</a> · Satellite imagery © Google</sub></p>
 
 ---
 
@@ -44,7 +44,9 @@ This is a photographic application of the surveying technique known as **[Resect
 4. **Repeat with a second line.** The pulsing yellow marker shows the estimated camera position. A third line adds the error ellipse.
 5. **Save your work** from the **☰** menu, or with `Ctrl+S`.
 
-![TracePoint Result](assets/Potsdam_Result.jpg)
+**Check the result:** switch on **3D buildings** in the map panel, tilt the map and compare the skyline with your photo.
+
+![The map turns down to the found position until the 3D buildings show the same skyline as the photo](assets/TracePoint_3D_Buildings.gif)
 
 The most important keys, in the default **Photo** layout:
 
