@@ -38,6 +38,12 @@ This is a photographic application of the surveying technique known as **[Resect
 
 <p align="center"><sub>3D map and Street View © Google · 360° photo © S H</sub></p>
 
+**Chronolocation with Esri Wayback:** go back through older satellite imagery to narrow down *when* a photo was taken. In August 2012, the houses in this one were still a building site, so the photo must be newer.
+
+![The timeline goes back to 2012, where the lines from the photo end in a building site, then forward again to the finished houses](assets/TracePoint_Wayback.gif)
+
+<p align="center"><sub>Satellite imagery © Esri World Imagery Wayback</sub></p>
+
 ---
 
 ## How to Use
