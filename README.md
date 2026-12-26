@@ -131,6 +131,7 @@ Current version: **v2.17.1**. All releases are listed in [CHANGELOG.md](CHANGELO
 | [cipher387/osint_stuff_tool_collection](https://github.com/cipher387/osint_stuff_tool_collection) | Other tools | ![Stars](https://img.shields.io/github/stars/cipher387/osint_stuff_tool_collection?style=flat&label=) |
 | [Astrosp/Awesome-OSINT-List](https://github.com/Astrosp/Awesome-OSINT-List) | GEO | ![Stars](https://img.shields.io/github/stars/Astrosp/Awesome-OSINT-List?style=flat&label=) |
 | [Jieyab89/OSINT-Cheat-sheet](https://github.com/Jieyab89/OSINT-Cheat-sheet) | Geospatial Research and Mapping Tools | ![Stars](https://img.shields.io/github/stars/Jieyab89/OSINT-Cheat-sheet?style=flat&label=) |
+| [K2SOsint/Legendary_OSINT](https://github.com/K2SOsint/Legendary_OSINT) | Location Estimation | ![Stars](https://img.shields.io/github/stars/K2SOsint/Legendary_OSINT?style=flat&label=) |
 | [The-Osint-Toolbox/Geolocation-OSINT](https://github.com/The-Osint-Toolbox/Geolocation-OSINT) | Geolocation | ![Stars](https://img.shields.io/github/stars/The-Osint-Toolbox/Geolocation-OSINT?style=flat&label=) |
 
 ### Press
